@@ -1,5 +1,7 @@
 # Gatewright Desktop
 
+> Redesign aprovado em 28/11/2026: [pacote Unix](retro-redesign/README.md) com home, G ASCII 3D e gráficos animados aprovados. Essa é a direção visual da próxima migração; paleta e protótipos anteriores são históricos. Preservar os contratos e fluxos funcionais deste documento. A migração de produção ainda não começou; o Claude retoma pelo checkpoint do novo pacote.
+
 Gatewright é um painel local para projetos que usam agentes de código. A janela usa Electron e React, com tema escuro por padrão. O runtime continua em TypeScript/Node e é compartilhado com o terminal.
 
 ## Executar

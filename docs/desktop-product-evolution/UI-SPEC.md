@@ -1,5 +1,7 @@
 # Gatewright — especificação das telas propostas
 
+> Redesign aprovado em 28/11/2026: [pacote Unix](../retro-redesign/README.md) com home, G ASCII 3D e gráficos animados aprovados. Essa é a direção visual da próxima migração; paleta e protótipos anteriores são históricos. Preservar os contratos e fluxos funcionais deste documento. A migração de produção ainda não começou; o Claude retoma pelo checkpoint do novo pacote.
+
 > Layout vigente em 22/11: navegação em linha própria abaixo de 1180 px e três colunas abaixo de 620 px; painéis de Memória/Mapa empilhados abaixo de 920 px, formulários adaptados ao container e métricas em duas colunas na janela compacta. Mínimo nativo: 600 × 480. Contrato e 84 verificações em [RESPONSIVE-ACCEPTANCE.md](RESPONSIVE-ACCEPTANCE.md). As capturas atuais do README estão em docs/screenshots.
 
 ## Entrega integrada em 21/11/2026

@@ -1,5 +1,7 @@
 # SDD · Evolução do desktop Gatewright — Design
 
+> Redesign aprovado em 28/11/2026: [pacote Unix](../../retro-redesign/README.md) com home, G ASCII 3D e gráficos animados aprovados. Essa é a direção visual da próxima migração; paleta e protótipos anteriores são históricos. Preservar os contratos e fluxos funcionais deste documento. A migração de produção ainda não começou; o Claude retoma pelo checkpoint do novo pacote.
+
 > Adendo 22/11: adaptação do renderer por media/container queries, rolagem local nas tabelas/mapa e mínimo Electron 600 × 480. Leia [RESPONSIVE-ACCEPTANCE.md](../RESPONSIVE-ACCEPTANCE.md) antes de alterar o shell. A galeria atual vem do renderer de produção; a prévia ui/ permanece histórica.
 
 > Continuação de 21/11: P0–P7 e P2-004b estão concluídas. Codex com escrita governada, empacotamento e ícones atuais foram acrescentados depois. Leia [o adendo Codex](../CODEX-PARITY.md) e o checkpoint antes de retomar; o texto de planejamento abaixo preserva a referência das fases originais.

@@ -1,5 +1,7 @@
 # Retomar o Gatewright
 
+> Redesign aprovado em 28/11/2026: [pacote Unix](retro-redesign/README.md) com home, G ASCII 3D e gráficos animados aprovados. Essa é a direção visual da próxima migração; paleta e protótipos anteriores são históricos. Preservar os contratos e fluxos funcionais deste documento. A migração de produção ainda não começou; o Claude retoma pelo checkpoint do novo pacote.
+
 > Continuação 22/11: responsividade corrigida e README renovado com 13 banners reais. Retomar por [RESPONSIVE-ACCEPTANCE.md](desktop-product-evolution/RESPONSIVE-ACCEPTANCE.md); o smoke `test:desktop:responsive` cobre 84 combinações. O mínimo de janela é 600 × 480. Não reverter a navegação adaptativa nem esconder o overflow do main para mascarar regressões.
 
 Atualizado em 21/11/2026. A continuação após main 1ac6388 concluiu P2-004b e P4–P7 da evolução do desktop.

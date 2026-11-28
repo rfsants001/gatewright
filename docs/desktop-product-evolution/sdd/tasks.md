@@ -1,5 +1,7 @@
 # SDD · Evolução do desktop Gatewright — Tasks
 
+> Redesign aprovado em 28/11/2026: [pacote Unix](../../retro-redesign/README.md) com home, G ASCII 3D e gráficos animados aprovados. Essa é a direção visual da próxima migração; paleta e protótipos anteriores são históricos. Preservar os contratos e fluxos funcionais deste documento. A migração de produção ainda não começou; o Claude retoma pelo checkpoint do novo pacote.
+
 > Continuação de 21/11: P0–P7 e P2-004b estão concluídas. Codex com escrita governada, empacotamento e ícones atuais foram acrescentados depois. Leia [o adendo Codex](../CODEX-PARITY.md) e o checkpoint antes de retomar; o texto de planejamento abaixo preserva a referência das fases originais.
 
 > Ordem P0→P7 com dependências de `../PHASES.md`. Cada tarefa é atômica (1 commit, Conventional, **sem Co-authored-by**). "Done when" é o critério objetivo; aceite de produto é validado pela entrada normal do desktop (ver `spec.md` §5/§6). Marcar `[x]` só com evidência. Atualizar `../CHECKPOINT.md` a cada subtarefa.

@@ -1,5 +1,7 @@
 # Checkpoint da implementação
 
+> Redesign aprovado em 28/11/2026: [pacote Unix](../retro-redesign/README.md) com home, G ASCII 3D e gráficos animados aprovados. Essa é a direção visual da próxima migração; paleta e protótipos anteriores são históricos. Preservar os contratos e fluxos funcionais deste documento. A migração de produção ainda não começou; o Claude retoma pelo checkpoint do novo pacote.
+
 > Continuação 22/11: responsividade e galeria atualizadas. Leia [RESPONSIVE-ACCEPTANCE.md](RESPONSIVE-ACCEPTANCE.md): 84 verificações de layout, nove telas e três painéis em sete tamanhos, mínimo nativo de 600 × 480 e 13 banners reais no README. O CI Linux inclui o novo smoke.
 
 Atualizado em 21/11/2026 pelo Codex. P2-004b e P4–P7 foram concluídas em `a6ab1bf`. O Claude acrescentou empacotamento (`1f7792c`) e dogfooding (`537470f`) sobre `1fdf24c`; ambos foram preservados. A continuação entrega Codex com escrita governada e ícones nativos da marca. Conferir git status/log e [CODEX-PARITY.md](CODEX-PARITY.md) antes de editar.
