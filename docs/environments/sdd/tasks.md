@@ -4,10 +4,10 @@
 
 ## E1 — Capacidades (CAP)
 
-- [ ] **E1-001** `CapabilityReport` por ambiente, estendendo `src/core/env/detect.ts` (estados ok/missing/outdated/unknown). *Done when:* unit cobre os 4 estados e falha de detecção ≠ ausente.
-- [ ] **E1-002** Registro `feature → requires/enhancedBy` (CAP-02). *Done when:* unit garante que toda feature do bridge tem entrada.
-- [ ] **E1-003** Erro `CAPABILITY_MISSING` no bridge; `review()` sem git não estoura `ENOENT` (CAP-03). *Done when:* teste com PATH sem git retorna o código + fix.
-- [ ] **E1-004** Gates dependentes de git fazem fail-open com aviso no journal (CAP-04). *Done when:* teste de hook sem git: secret-guard nega `.env`, proportion não bloqueia.
+- [x] **E1-001** `CapabilityReport` por ambiente, estendendo `src/core/env/detect.ts` (estados ok/missing/outdated/unknown). *Done when:* unit cobre os 4 estados e falha de detecção ≠ ausente.
+- [x] **E1-002** Registro `feature → requires/enhancedBy` (CAP-02). *Done when:* unit garante que toda feature do bridge tem entrada.
+- [x] **E1-003** Erro `CAPABILITY_MISSING` no bridge; `review()` sem git não estoura `ENOENT` (CAP-03). *Done when:* teste com PATH sem git retorna o código + fix.
+- [x] **E1-004** Gates dependentes de git fazem fail-open; aviso único na tela Ambiente (CAP-04). *Done when:* teste de hook sem git: secret-guard nega `.env`, proportion não bloqueia.
 - [ ] **E1-005** Tela Ambiente (Integrações) e estados "indisponível + como liberar" nas features (CAP-05/06), no visual retro. *Done when:* smoke desktop com capacidades falsas.
 
 ## E2 — Autoconfiguração (AUTO)

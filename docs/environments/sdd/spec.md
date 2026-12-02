@@ -42,7 +42,7 @@ Nada disso pode regredir o uso atual no Linux/macOS, o MCP com a janela fechada 
   | Jev via scripts | `python` + `ollama`/LM Studio | `configure_jev` pelo MCP segue disponível |
   | Integrações Docker | `docker` | receita Docker desabilitada com motivo |
 - **CAP-03** Nenhuma chamada de bridge que dependa de capacidade pode lançar erro cru (`spawn git ENOENT`). Retorna `{error: {code: "CAPABILITY_MISSING", capability, fix}}` e a UI mostra a ação de liberar. Primeiro alvo: `review()` em `src/desktop/bridge.ts`.
-- **CAP-04** Gates que só dependem do payload (secret-guard, verify-on-edit, error-classifier) continuam ativos sem git. Gates que precisam de git (proportion, completion via diff) fazem **fail-open com aviso** registrado no journal, nunca bloqueiam por falta de ferramenta.
+- **CAP-04** Gates que só dependem do payload (secret-guard, verify-on-edit, error-classifier) continuam ativos sem git. Gates que precisam de git (proportion) fazem **fail-open** e nunca bloqueiam por falta de ferramenta. O aviso aparece **uma vez**, na tela Ambiente (feature `gate.proportion` indisponível), e não em cada hook, pra não poluir o agente nem o journal. *(Ajuste de 01/12 na implementação: a versão original pedia aviso no journal a cada hook.)*
 - **CAP-05** Tela **Ambiente** (dentro de Integrações): lista de capacidades do ambiente atual com estado, versão e caminho, mais o botão "Configurar automaticamente" (AUTO) e "Configurar" por item.
 - **CAP-06** Abrir um projeto **nunca** é bloqueado por capacidade ausente.
 
