@@ -2,7 +2,11 @@
 // structured, actionable error instead of a raw `spawn git ENOENT` (CAP-03), and the
 // snapshot ships the environment report + feature availability (CAP-01/05).
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+// Each test spawns a real bridge, which starts real capability detection on boot; under a
+// loaded full suite that alone can pass vitest's 5 s default.
+vi.setConfig({ testTimeout: 20_000 });
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -105,7 +109,7 @@ describe("bridge — features degrade by capability", () => {
     expect(snapshot.environment.report.checkedAt).toBe(env.report.checkedAt); // cached, not re-probed
     const refreshed = (await rpc("environment.report", { refresh: true })).result as typeof env;
     expect(refreshed.report.items.length).toBe(env.report.items.length);
-  }, 20_000); // runs the real detection twice; slower than 5 s under a loaded full suite
+  });
 });
 
 describe("bridge — environment setup", () => {
