@@ -78,6 +78,8 @@ export async function serveDesktop(): Promise<void> {
     const report = await capabilities;
     return { report, features: availabilityMap(report), catalog: featureCatalog(report) };
   }
+  // Probe once at startup, in the background, so the first snapshot doesn't wait for it.
+  capabilities = detectCapabilities();
 
   function assertProject(value: unknown): string {
     const { cwd } = projectPath.parse(value);
