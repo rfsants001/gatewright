@@ -106,6 +106,7 @@ try {
   await screenshot("memory");
   await app.click("Tarefas", ".app-nav button");
   await input(".form-grid select", "provider:local-fixture");
+  await app.waitFor("[...document.querySelectorAll('select')].some((field) => field.parentElement.textContent.startsWith('Agente'))");
   await app.evaluate(
     "(() => { const select = [...document.querySelectorAll('select')].find((field) => field.parentElement.textContent.startsWith('Agente')); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(select,'api-reviewer'); select.dispatchEvent(new Event('change',{bubbles:true})); })()",
   );

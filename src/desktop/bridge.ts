@@ -80,6 +80,8 @@ export async function serveDesktop(): Promise<void> {
     return { report, features: availabilityMap(report), catalog: featureCatalog(report), operations: setup.list().slice(0, 5) };
   }
   const setup = createSetupController({ send, onFinished: () => { capabilities = undefined; } });
+  // Probe once at startup, in the background, so the first snapshot doesn't wait for it.
+  capabilities = detectCapabilities();
 
   function assertProject(value: unknown): string {
     const { cwd } = projectPath.parse(value);
