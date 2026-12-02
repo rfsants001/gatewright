@@ -32,8 +32,9 @@ win:
   target:
     - nsis
   icon: build/icon.ico
-  # Linux Node carried into WSL distros (scripts/fetch-wsl-node.mjs). The app files
-  # themselves are copied from resources/app, so only the binary is extra.
+  # Runtime carried into WSL distros: the Linux Node (scripts/fetch-wsl-node.mjs) and the
+  # app packed as one archive (scripts/pack-wsl-runtime.mjs), so installing in a distro
+  # reads one file over 9P instead of ~12k.
   extraResources:
     - from: build/wsl-runtime
       to: wsl-runtime

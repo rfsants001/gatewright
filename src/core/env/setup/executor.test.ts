@@ -11,7 +11,8 @@ const ps = { shell: "powershell" as const, script: "winget install --id Git.Git 
 describe("invocationFor — shell per environment", () => {
   it("runs sh on POSIX and inside WSL through wsl.exe", () => {
     expect(invocationFor(sh, linux)).toEqual({ bin: "sh", args: ["-c", sh.script] });
-    expect(invocationFor(sh, wsl)).toEqual({ bin: "wsl.exe", args: ["-d", "Ubuntu", "--", "sh", "-c", sh.script] });
+    // --exec: the distro's own shell must not see (and expand) the script first.
+    expect(invocationFor(sh, wsl)).toEqual({ bin: "wsl.exe", args: ["-d", "Ubuntu", "--cd", "~", "--exec", "sh", "-c", sh.script] });
   });
 
   it("runs PowerShell on Windows with an encoded command", () => {
@@ -37,7 +38,7 @@ describe("invocationFor — elevation", () => {
   });
 
   it("elevates inside WSL with sudo in the distro", () => {
-    expect(invocationFor(sh, wsl, { mode: "sudo-cached" }).args).toEqual(["-d", "Ubuntu", "--", "sudo", "-n", "sh", "-c", sh.script]);
+    expect(invocationFor(sh, wsl, { mode: "sudo-cached" }).args).toEqual(["-d", "Ubuntu", "--cd", "~", "--exec", "sudo", "-n", "sh", "-c", sh.script]);
   });
 
   it("uses UAC on Windows and refuses sudo-style elevation there", () => {

@@ -4,6 +4,8 @@
 // stable launcher. No Node is needed in the distro. Everything here builds commands;
 // the desktop main process runs them through wsl.exe.
 
+import { wslExecArgs } from "./wsl.js";
+
 export const RUNTIME_DIR = "$HOME/.gatewright/runtime";
 /** Launcher written into every runtime; configs reference it through `current`. */
 export const LAUNCHER = `${RUNTIME_DIR}/current/gate`;
@@ -18,6 +20,12 @@ export interface RuntimeSource {
   appRoot: string;
   /** Windows path of the embedded Linux Node binary; absent in dev → use the distro's node. */
   node?: string;
+  /**
+   * Windows path of app.tar.gz (scripts/pack-wsl-runtime.mjs). Reading one archive over
+   * 9P and extracting it in Linux takes seconds; copying the ~12k files one by one from
+   * C:\ takes minutes. Without it (dev), the files are copied.
+   */
+  archive?: string;
   version: string;
 }
 
@@ -38,12 +46,18 @@ export function installScript(source: RuntimeSource): string {
     ].join("\n");
   return [
     "set -eu",
+    // Never act relative to wherever we were started, and refuse to run if the paths
+    // didn't come out exactly as written (an empty $HOME, or an outer shell expanding
+    // our variables): the script creates and deletes directories under $R.
+    `cd "$HOME"`,
     `R="${RUNTIME_DIR}"`,
     `T="$R/${source.version}"`,
-    `SRC="$(wslpath -u ${sq(source.appRoot)})"`,
+    `case "$R" in /?*/.gatewright/runtime) ;; *) echo "Caminho do runtime inesperado: '$R'. Nada foi alterado." >&2; exit 9;; esac`,
+    `[ "$T" = "$R/${source.version}" ] || { echo "Caminho da versão inesperado. Nada foi alterado." >&2; exit 9; }`,
     `rm -rf "$T.tmp" && mkdir -p "$T.tmp/app"`,
-    `echo "Copiando arquivos do Gatewright…"`,
-    ...copyFiles,
+    ...(source.archive
+      ? [`echo "Extraindo o Gatewright…"`, `tar -xzf "$(wslpath -u ${sq(source.archive)})" -C "$T.tmp/app"`]
+      : [`SRC="$(wslpath -u ${sq(source.appRoot)})"`, `echo "Copiando arquivos do Gatewright…"`, ...copyFiles]),
     node,
     `cat > "$T.tmp/gate" <<'GATE'`,
     "#!/bin/sh",
@@ -76,7 +90,7 @@ export function runtimeStatus(installed: string, expected: string): RuntimeStatu
 
 /** wsl.exe arguments that start the bridge from the installed runtime, with the stable launcher for configs. */
 export function bridgeArgs(distro: string): string[] {
-  return ["-d", distro, "--", "sh", "-c",
-    `R="${RUNTIME_DIR}/current"; exec env GATEWRIGHT_LAUNCHER="$R/gate" GATEWRIGHT_RUNTIME_NODE="$R/node" "$R/node" "$R/app/dist/cli/gate.js" bridge`];
+  return wslExecArgs(distro, ["sh", "-c",
+    `R="${RUNTIME_DIR}/current"; exec env GATEWRIGHT_LAUNCHER="$R/gate" GATEWRIGHT_RUNTIME_NODE="$R/node" "$R/node" "$R/app/dist/cli/gate.js" bridge`]);
 }
 

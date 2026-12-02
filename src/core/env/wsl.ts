@@ -52,6 +52,17 @@ export function toUnc(distro: string, linuxPath: string): string {
 }
 
 export const wslEnv = (distro: string) => `wsl:${distro}`;
+
+/**
+ * wsl.exe arguments that run a program in a distro *without* the distro's login shell.
+ * `wsl.exe -d X -- cmd` hands the command line to the default shell (zsh, bash…), which
+ * expands $VARS before our `sh -c` script ever runs — the script then sees them empty.
+ * `--exec` runs the program directly; `--cd ~` keeps the working directory in the
+ * distro's home instead of the Windows folder the app was started from.
+ */
+export function wslExecArgs(distro: string, command: string[]): string[] {
+  return ["-d", distro, "--cd", "~", "--exec", ...command];
+}
 export function distroOf(env: string | undefined): string | undefined {
   return env?.startsWith("wsl:") ? env.slice(4) : undefined;
 }

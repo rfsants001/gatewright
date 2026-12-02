@@ -2,7 +2,7 @@
 // (paths are already Linux here) and HOME in a temp dir — the same sh that runs in a distro.
 
 import { execFileSync, spawn } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -55,8 +55,8 @@ describe.skipIf(process.platform !== "linux" || !existsSync(join(repo, "dist", "
   it("starts the bridge through the launcher with the stable paths for configs", async () => {
     sh(installScript({ appRoot: app, version: "0.1.0-test" }));
     const args = bridgeArgs("Ubuntu");
-    expect(args.slice(0, 4)).toEqual(["-d", "Ubuntu", "--", "sh"]);
-    const child = spawn("sh", args.slice(4), { env: env(), stdio: ["pipe", "pipe", "pipe"] });
+    expect(args.slice(0, 6)).toEqual(["-d", "Ubuntu", "--cd", "~", "--exec", "sh"]);
+    const child = spawn("sh", args.slice(6), { env: env(), stdio: ["pipe", "pipe", "pipe"] });
     const reply = await new Promise<string>((resolve, reject) => {
       let out = "";
       child.stdout.on("data", (chunk: Buffer) => { out += chunk.toString(); if (out.includes("\n")) resolve(out); });
@@ -65,6 +65,28 @@ describe.skipIf(process.platform !== "linux" || !existsSync(join(repo, "dist", "
     });
     child.kill();
     expect(JSON.parse(reply)).toEqual({ id: 1, result: [] });
+  });
+
+  it("installs from the packed archive the Windows build carries", () => {
+    const archive = join(bin, "app.tar.gz");
+    execFileSync("tar", ["-czf", archive, "-C", app, "dist", "node_modules", "skills", "package.json"]);
+    const out = sh(installScript({ appRoot: "C:\\nao-usado", archive, version: "0.2.0" }));
+    expect(out).toContain("Extraindo o Gatewright");
+    expect(out).not.toContain("Copiando");
+    expect(execFileSync(join(home, ".gatewright", "runtime", "current", "gate"), ["--version"], { env: env(), encoding: "utf8" })).toMatch(/gate \d/);
+  });
+
+  it("aborts before touching anything when the paths don't come out as written", () => {
+    const cwd = mkdtempSync(join(tmpdir(), "gw-wslrt-cwd-"));
+    try {
+      // An empty HOME is what an outer shell expansion or a broken session looks like.
+      const run = () => execFileSync("sh", ["-c", installScript({ appRoot: app, version: "0.1.0-test" })],
+        { env: { ...env(), HOME: "" }, cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+      expect(run).toThrow();
+      expect(readdirSync(cwd)).toEqual([]);
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
   });
 
   it("refuses an unsafe version string", () => {

@@ -6,6 +6,7 @@
 
 import { spawn, execFile, type ChildProcess } from "node:child_process";
 import { commandPath } from "../probes.js";
+import { wslExecArgs } from "../wsl.js";
 
 export type Shell = "sh" | "powershell";
 
@@ -66,7 +67,7 @@ export function invocationFor(step: SetupScript, target: Target, elevation: Elev
   }
 
   const wrap = (args: string[]): Invocation => target.kind === "wsl"
-    ? { bin: "wsl.exe", args: ["-d", target.distro, "--", ...args] }
+    ? { bin: "wsl.exe", args: wslExecArgs(target.distro, args) }
     : { bin: args[0]!, args: args.slice(1) };
   switch (elevation.mode) {
     case "none": return wrap(["sh", "-c", step.script]);

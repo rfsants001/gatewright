@@ -7,7 +7,7 @@ import { resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { openTerminal } from "./terminal-launch.mjs";
 import { createEnvironments } from "./environments.mjs";
-import { decodeWslOutput, distroOf, fromUnc, listDistros, toUnc, wslEnv } from "../core/env/wsl.js";
+import { decodeWslOutput, distroOf, fromUnc, listDistros, toUnc, wslEnv, wslExecArgs } from "../core/env/wsl.js";
 import { bridgeArgs, installScript, runtimeStatus, statusScript } from "../core/env/wsl-runtime.js";
 import { VERSION } from "../core/version.js";
 
@@ -165,10 +165,11 @@ function runtimeVersion() {
   catch { return `${VERSION}-dev`; }
 }
 const embeddedNode = app.isPackaged ? join(process.resourcesPath, "wsl-runtime", "node") : undefined;
+const embeddedArchive = app.isPackaged ? join(process.resourcesPath, "wsl-runtime", "app.tar.gz") : undefined;
 
 function runWsl(distro, script, onLine) {
   return new Promise((done) => {
-    const child = spawn("wsl.exe", ["-d", distro, "--", "sh", "-c", script], { windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn("wsl.exe", wslExecArgs(distro, ["sh", "-c", script]), { windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
     const chunks = [];
     let pending = "";
     const collect = (chunk) => {
@@ -199,6 +200,7 @@ function createEnvironmentManager(target) {
       installScript: () => installScript({
         appRoot: fileURLToPath(new URL("../../", import.meta.url)),
         ...(embeddedNode && existsSync(embeddedNode) ? { node: embeddedNode } : {}),
+        ...(embeddedArchive && existsSync(embeddedArchive) ? { archive: embeddedArchive } : {}),
         version: runtimeVersion(),
       }),
     },
