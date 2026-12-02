@@ -42,7 +42,7 @@ export type FeatureId = keyof typeof features;
 
 /** Which feature each desktop bridge method belongs to. Kept exhaustive by a test against desktop/main.mjs. */
 export const methodFeature: Record<string, FeatureId> = {
-  projects: "project", "projects.remove": "project", open: "project", snapshot: "project",
+  projects: "project", "projects.remove": "project", "projects.register": "projects.wsl", open: "project", snapshot: "project",
   "pending.list": "project", "pending.open": "project",
   "environment.report": "project",
   "environment.plan": "environment.setup", "environment.apply": "environment.setup", "environment.answer": "environment.setup",

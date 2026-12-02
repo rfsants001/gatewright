@@ -118,3 +118,12 @@ describe("bridge — environment setup", () => {
     expect((await rpc("environment.operations")).result).toEqual([]);
   });
 });
+
+describe("bridge — projects in other environments", () => {
+  it("registers a WSL project without opening it and lists it with its environment", async () => {
+    const rpc = startBridge(isolatedEnv());
+    const listed = (await rpc("projects.register", { path: "\\\\wsl.localhost\\Ubuntu\\home\\rafa\\app", name: "app", env: "wsl:Ubuntu", location: "/home/rafa/app" })).result as { path: string; env: string; location: string }[];
+    expect(listed).toEqual([expect.objectContaining({ path: "\\\\wsl.localhost\\Ubuntu\\home\\rafa\\app", env: "wsl:Ubuntu", location: "/home/rafa/app" })]);
+    expect((await rpc("projects.register", { path: "x", name: "x", env: "local", location: "/x" })).error).toBeDefined();
+  });
+});

@@ -199,6 +199,13 @@ export async function serveDesktop(): Promise<void> {
 
   async function call(method: string, params: unknown): Promise<unknown> {
     if (method === "projects") return projects.list();
+    if (method === "projects.register") {
+      // Recorded by the desktop for a project opened in another environment (WSL): only the
+      // registry entry, the folder is opened by that environment's own bridge.
+      const entry = z.object({ path: z.string().min(1), name: z.string().min(1), env: z.string().regex(/^wsl:[^\\/:*?"<>|]+$/), location: z.string().startsWith("/") }).parse(params);
+      projects.register({ ...entry, configuredAt: new Date().toISOString() });
+      return projects.list();
+    }
     if (method === "projects.remove") {
       // Forget a project from the global registry only — never touches the
       // project folder or its .gatewright config on disk.
