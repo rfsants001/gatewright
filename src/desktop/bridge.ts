@@ -77,7 +77,7 @@ export async function serveDesktop(): Promise<void> {
   async function environment(refresh = false) {
     if (refresh || !capabilities) capabilities = detectCapabilities();
     const report = await capabilities;
-    return { report, features: availabilityMap(report), catalog: featureCatalog(report) };
+    return { report, features: availabilityMap(report), catalog: featureCatalog(report), operations: setup.list().slice(0, 5) };
   }
   const setup = createSetupController({ send, onFinished: () => { capabilities = undefined; } });
 

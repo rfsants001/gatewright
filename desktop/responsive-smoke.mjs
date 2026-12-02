@@ -218,6 +218,8 @@ try {
     ["memory-editor", "Projeto", "Memória", "Nova memória"],
     ["agent-editor", "Agentes", null, "Novo perfil"],
     ["task-detail", "Tarefas", null, "Ver tarefa"],
+    // The CI runners lack at least Ollama and the Gemini/OpenCode hosts, so the button is there.
+    ["setup-dialog", "Integrações", null, "Configurar automaticamente"],
   ]) {
     await app.click(page, ".app-nav button");
     if (section) await app.click(section, ".project-sections button");
