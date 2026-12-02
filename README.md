@@ -304,6 +304,17 @@ gate --help
 
 To run the CLI from TypeScript sources, try `npm run dev -- --help`.
 
+### Check and set up the environment
+
+Gatewright works with whatever the machine has. A missing tool only turns off the features that need it.
+
+```sh
+gate env                          # what this environment has and what is unavailable
+gate env setup --only git,codex   # show the install plan, confirm, then install and verify
+```
+
+The desktop shows the same report under **Integrações → Ambiente**. Its **Configurar automaticamente** button shows each command and its official source before anything runs. Steps that need administrator rights ask on the spot: the system dialog (UAC on Windows), the sudo password (sent only to that step) or a command you run in your own terminal. Logins stay with each tool. MCP clients can use `environment_setup` (plan, then `confirm`), and privileged or login steps come back as commands for you to run.
+
 ### Uninstall
 
 ```sh

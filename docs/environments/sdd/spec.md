@@ -148,6 +148,6 @@ Validação pela entrada normal do produto, com registro isolado (`GATEWRIGHT_PR
 
 ## 8. Decisões em aberto
 
-- [ ] Runtime no WSL: embutir Node Linux standalone (~40 MB) ou Electron Linux como node (~100 MB)? Recomendação: Node standalone.
-- [ ] Campo de senha (AUTO-05.2) ativo por padrão ou opt-in, com a linha de comando como padrão? Recomendação: ativo, com a linha de comando sempre visível ao lado.
-- [ ] Receita de host via npm no Windows sem Node instalado: instalar Node (winget) ou usar o runtime do app para rodar o npm? Recomendação: runtime do app, sem poluir o sistema.
+- [x] Runtime no WSL: **Node Linux standalone** (aprovado 01/12; implementar na E3).
+- [x] Campo de senha (AUTO-05.2): **ativo por padrão**, com "Prefiro rodar no terminal" sempre ao lado (aprovado 01/12).
+- [x] Receita de host via npm sem Node: **mudou na implementação.** O runtime do app não traz npm, então rodar npm por ele exigiria embutir o npm no instalador. O plano agora adiciona "Node.js e npm" como pré-requisito pelo gerenciador do SO (winget/apt/dnf/brew). Para o Claude Code, o instalador oficial (sem npm) é a opção padrão. Embutir npm pode voltar na E3, junto com o runtime do WSL.
