@@ -315,6 +315,10 @@ gate env setup --only git,codex   # show the install plan, confirm, then install
 
 The desktop shows the same report under **Integrações → Ambiente**. Its **Configurar automaticamente** button shows each command and its official source before anything runs. Steps that need administrator rights ask on the spot: the system dialog (UAC on Windows), the sudo password (sent only to that step) or a command you run in your own terminal. Logins stay with each tool. MCP clients can use `environment_setup` (plan, then `confirm`), and privileged or login steps come back as commands for you to run.
 
+### Windows and WSL
+
+The Windows installer can work on projects inside WSL distros. Open a folder under `\\wsl.localhost\<distro>\…`, or use **Ambientes WSL** on the Projeto page. The first time, Gatewright copies itself into the distro (`~/.gatewright/runtime`, no administrator rights and no Node needed there). Git, the terminal hosts and the hooks then run inside Linux, and the configs it writes point at `~/.gatewright/runtime/current/gate`, which stays valid across updates. Switching between a Windows project and a WSL project waits for running work to finish.
+
 ### Uninstall
 
 ```sh

@@ -6,6 +6,7 @@
 
 import { execFile } from "node:child_process";
 import { commandPath } from "./probes.js";
+import { listDistros, type DistroLister } from "./wsl.js";
 
 export const capabilityIds = [
   "git",
@@ -16,6 +17,7 @@ export const capabilityIds = [
   "python",
   "docker",
   "ollama",
+  "wsl",
 ] as const;
 export type CapabilityId = typeof capabilityIds[number];
 
@@ -87,9 +89,23 @@ const specs: Spec[] = [
 ];
 
 /** Static label/fix for a capability (used by error messages without a report at hand). */
+const wslFix = "Instale o WSL com uma distro (wsl --install -d Ubuntu) para trabalhar em projetos Linux.";
+
 export function capabilityInfo(id: CapabilityId): { label: string; fix: string } {
+  if (id === "wsl") return { label: "WSL", fix: wslFix };
   const spec = specs.find((entry) => entry.id === id)!;
   return { label: spec.label, fix: spec.fix };
+}
+
+/** WSL only exists as a capability of a Windows host: ok when at least one distro is installed. */
+async function detectWsl(list: DistroLister): Promise<CapabilityItem> {
+  try {
+    const { installed, distros, detail } = await list();
+    if (distros.length) return { id: "wsl", label: "WSL", status: "ok", detail: distros.map((distro) => distro.name).join(", ") };
+    return { id: "wsl", label: "WSL", status: "missing", fix: wslFix, ...(installed ? { detail: detail ?? "Nenhuma distro instalada." } : {}) };
+  } catch (error) {
+    return { id: "wsl", label: "WSL", status: "unknown", detail: error instanceof Error ? error.message : String(error) };
+  }
 }
 
 async function detectOne(spec: Spec, probe: AsyncCommandProbe): Promise<CapabilityItem> {
@@ -111,6 +127,9 @@ export interface CapabilityOptions {
   env?: string;
   probe?: AsyncCommandProbe;
   now?: () => Date;
+  /** Host platform; WSL is reported only on Windows. */
+  platform?: NodeJS.Platform;
+  wsl?: DistroLister;
 }
 
 /** Probe every capability in parallel. Never throws: a broken probe becomes "unknown". */
@@ -120,7 +139,9 @@ export async function detectCapabilities(opts: CapabilityOptions = {}): Promise<
     detectOne(spec, probe).catch((error: unknown): CapabilityItem => ({
       id: spec.id, label: spec.label, status: "unknown", detail: error instanceof Error ? error.message : String(error),
     }))));
-  return { env: opts.env ?? "local", checkedAt: (opts.now?.() ?? new Date()).toISOString(), items };
+  const env = opts.env ?? "local";
+  if (env === "local" && (opts.platform ?? process.platform) === "win32") items.push(await detectWsl(opts.wsl ?? listDistros));
+  return { env, checkedAt: (opts.now?.() ?? new Date()).toISOString(), items };
 }
 
 export function capabilityStatus(report: CapabilityReport, id: CapabilityId): CapabilityStatus {

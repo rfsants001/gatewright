@@ -123,6 +123,11 @@ export const recipes: Recipe[] = [
     userScope: true, steps: [sh("brew install --cask docker")], uninstall: [sh("brew uninstall --cask docker")],
     after: [{ label: "Abra o Docker Desktop uma vez para concluir a configuração", command: "open -a Docker" }] },
 
+  // ── WSL (Windows only) ──
+  { id: "wsl-install", target: "wsl", platform: "win32", manager: "script", label: "WSL com Ubuntu (wsl --install)", source: "https://learn.microsoft.com/windows/wsl/install",
+    userScope: false, restart: true, steps: [win("wsl --install -d Ubuntu", true)],
+    after: [{ label: "Abra o Ubuntu uma vez para criar seu usuário Linux", command: "wsl -d Ubuntu" }] },
+
   // ── Ollama ──
   { id: "ollama-winget", target: "ollama", platform: "win32", manager: "winget", label: "Ollama via winget", source: "https://ollama.com/download/windows",
     userScope: true, steps: [win(winget("Ollama.Ollama"))], uninstall: [win(wingetRemove("Ollama.Ollama"))] },

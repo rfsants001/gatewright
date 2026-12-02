@@ -9,6 +9,7 @@ import { defaultExecutor } from "../core/provision/provisioner.js";
 import type { Executor } from "../core/provision/types.js";
 
 import type { InstallReporter } from "../core/integrations/install-report.js";
+import { stableNode } from "../core/init/gate-bin.js";
 
 const configs = new ConfigStore(new FileArtifactStore());
 
@@ -98,7 +99,7 @@ export async function installNpmMcp(cwd: string, request: NpmRecipe, checkRevisi
       throw new Error("O binário precisa ser um arquivo da instalação.");
     }
     checkRevision();
-    const module = newManagedMcpModule(cwd, request.name, { type: "stdio", command: process.execPath, args: [script, ...(request.args ?? [])] });
+    const module = newManagedMcpModule(cwd, request.name, { type: "stdio", command: stableNode(), args: [script, ...(request.args ?? [])] });
     configs.write("project", {
       modules: [module], packages: [{ id: request.name, installedAt: new Date().toISOString(), version, via: request.package }],
     }, cwd);

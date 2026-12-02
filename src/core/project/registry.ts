@@ -15,6 +15,15 @@ export interface ProjectEntry {
   configuredAt: string;
   /** Free-form flags, e.g. which hosts/jev were wired. */
   meta?: Record<string, unknown>;
+  /** Where the project lives: "local" (default when absent) or "wsl:<distro>". */
+  env?: string;
+  /** Path inside that environment (e.g. /home/me/app for a WSL project whose `path` is its UNC form). */
+  location?: string;
+}
+
+/** Environment of an entry; entries written before environments existed are local. */
+export function entryEnv(entry: ProjectEntry): string {
+  return entry.env ?? "local";
 }
 
 interface RegistryFile {

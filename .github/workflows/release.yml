@@ -30,6 +30,10 @@ jobs:
       - name: Build
         run: npm run build
 
+      - name: Fetch the Linux Node carried into WSL
+        if: runner.os == 'Windows'
+        run: node scripts/fetch-wsl-node.mjs
+
       - name: Package (current OS targets)
         run: npx electron-builder --publish never
 

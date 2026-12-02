@@ -53,7 +53,8 @@ describe("feature registry", () => {
 
   it("lists every feature with its requirements for the Ambiente screen", () => {
     const catalog = featureCatalog(report({ git: "missing" }));
-    expect(catalog.map((entry) => entry.id).sort()).toEqual(Object.keys(features).sort());
+    // The report has no WSL item (not a Windows host), so WSL projects are not listed.
+    expect(catalog.map((entry) => entry.id).sort()).toEqual(Object.keys(features).filter((id) => id !== "projects.wsl").sort());
     expect(catalog.find((entry) => entry.id === "review.diff")).toMatchObject({ requires: ["git"], availability: { available: false } });
     expect(catalog.find((entry) => entry.id === "map")).toMatchObject({ requires: [], enhancedBy: ["git", "python"], availability: { available: true } });
   });

@@ -27,4 +27,19 @@ describe("gate-bin", () => {
     expect(isGateHookCommand("some other command")).toBe(false);
     expect(isGateHookCommand(undefined)).toBe(false);
   });
+
+  it("writes the stable launcher when the runtime is installed in place (WSL)", () => {
+    vi.stubEnv("GATEWRIGHT_LAUNCHER", "/home/rafa/.gatewright/runtime/current/gate");
+    vi.stubEnv("ELECTRON_RUN_AS_NODE", "1");
+    expect(gateHookCommand("claude-code")).toBe('"/home/rafa/.gatewright/runtime/current/gate" hook claude-code');
+    expect(gateServeInvocation("/home/rafa/app")).toEqual({ command: "/home/rafa/.gatewright/runtime/current/gate", args: ["serve", "/home/rafa/app"] });
+    expect(isGateHookCommand(gateHookCommand())).toBe(true);
+  });
+
+  it("persists the stable Node when one is given", async () => {
+    const { stableNode } = await import("./gate-bin.js");
+    expect(stableNode()).toBe(process.execPath);
+    vi.stubEnv("GATEWRIGHT_RUNTIME_NODE", "/home/rafa/.gatewright/runtime/current/node");
+    expect(stableNode()).toBe("/home/rafa/.gatewright/runtime/current/node");
+  });
 });
