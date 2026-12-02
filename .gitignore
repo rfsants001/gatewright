@@ -1,6 +1,7 @@
 node_modules/
 dist/
 release/
+build/wsl-runtime/
 coverage/
 *.log
 .DS_Store

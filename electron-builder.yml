@@ -32,6 +32,11 @@ win:
   target:
     - nsis
   icon: build/icon.ico
+  # Linux Node carried into WSL distros (scripts/fetch-wsl-node.mjs). The app files
+  # themselves are copied from resources/app, so only the binary is extra.
+  extraResources:
+    - from: build/wsl-runtime
+      to: wsl-runtime
 
 mac:
   target:
