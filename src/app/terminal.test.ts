@@ -18,6 +18,18 @@ describe("terminal onboarding", () => {
     expect(planTerminal(cwd, host).every((file) => file.action === "noop")).toBe(true);
   });
 
+  it.each(terminalHosts)("writes only the stable launcher for %s when the runtime lives in WSL", (host) => {
+    const launcher = "/home/rafa/.gatewright/runtime/current/gate";
+    process.env["GATEWRIGHT_LAUNCHER"] = launcher;
+    try {
+      const content = planTerminal(cwd, host).map((file) => file.nextContent).join("\n");
+      expect(content).toContain(launcher.replace(/\//g, content.includes("\\/") ? "\\/" : "/"));
+      expect(content).not.toContain(process.execPath);
+    } finally {
+      delete process.env["GATEWRIGHT_LAUNCHER"];
+    }
+  });
+
   it("rejects changes to a configuration since preview", () => {
     const plan = planTerminal(cwd, "gemini");
     const revision = planRevision(plan);

@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { applyPlan, planHooks, planMcp, type WritePlan } from "../core/init/config-writers.js";
 import { managedMcpServers, mcpEntry } from "../core/integrations/managed-mcp.js";
-import { gateHookCommand, gateRuntimeEnvironment, gateScript, gateServeInvocation } from "../core/init/gate-bin.js";
+import { gateHookCommand, gateLauncher, gateRuntimeEnvironment, gateScript, gateServeInvocation } from "../core/init/gate-bin.js";
 
 export const terminalHosts = ["claude-code", "codex", "gemini", "opencode"] as const;
 export type TerminalHost = typeof terminalHosts[number];
@@ -42,7 +42,8 @@ function writePlan(path: string, nextContent: string, summary: string): WritePla
 // So we ship a managed plugin that shells out to `gate hook opencode` and throws on a deny.
 // Auto-loaded from `.opencode/plugin/`; fully owned by us → re-running is idempotent by content.
 function opencodePluginSource(): string {
-  const gate = JSON.stringify([process.execPath, gateScript(), "hook", "opencode"]);
+  const launcher = gateLauncher();
+  const gate = JSON.stringify(launcher ? [launcher, "hook", "opencode"] : [process.execPath, gateScript(), "hook", "opencode"]);
   return `// BEGIN GATEWRIGHT — managed plugin. Do not edit; re-run the Gatewright config to update.
 // Bridges OpenCode tool events to the Gatewright gates via \`gate hook opencode\`.
 import { spawnSync } from "node:child_process";
