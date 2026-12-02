@@ -7,12 +7,13 @@ const filters = [
   { id: "runs", label: "Retomadas" },
   { id: "connections", label: "Conexões" },
 ];
-const kindGroup = { review: "reviews", "resumable-ask": "reviews", "resumable-run": "runs", "integration-failure": "connections" };
+const kindGroup = { review: "reviews", "resumable-ask": "reviews", "resumable-run": "runs", "integration-failure": "connections", "environment-operation": "connections" };
 const descriptions = {
   review: "Execução concluída aguardando sua revisão.",
   "resumable-ask": "O fluxo aguarda uma decisão para continuar.",
   "resumable-run": "Confira o ponto de retomada antes de autorizar a execução.",
   "integration-failure": "Confira a operação e os efeitos registrados antes de tentar novamente.",
+  "environment-operation": "Uma configuração do ambiente espera reinício, reabertura ou um comando seu. Abrir verifica de novo.",
 };
 
 export function PendingPage({ cwd, version, request, onOpen }) {
@@ -68,9 +69,9 @@ export function PendingPage({ cwd, version, request, onOpen }) {
         : !error && !visible.length ? <div className="pending-empty"><CircleCheck size={24} aria-hidden="true" /><h2>{items.length ? "Nenhuma pendência neste filtro" : "Tudo em dia neste projeto"}</h2>
           <p>{items.length ? "Escolha outro filtro para consultar as ações disponíveis." : "Revisões, retomadas e falhas de instalação aparecem aqui quando precisarem de uma ação."}</p></div>
           : <ul className="pending-list">{visible.map((item) => {
-            const Icon = item.kind === "integration-failure" ? TriangleAlert : item.kind === "resumable-run" ? Clock3 : ShieldCheck;
+            const Icon = item.kind === "integration-failure" || item.kind === "environment-operation" ? TriangleAlert : item.kind === "resumable-run" ? Clock3 : ShieldCheck;
             return <li key={`${item.kind}:${item.entity}:${item.revision}`}>
-              <Icon className={item.kind === "integration-failure" ? "error-icon" : "pending-icon"} size={19} aria-hidden="true" />
+              <Icon className={item.kind === "integration-failure" || item.kind === "environment-operation" ? "error-icon" : "pending-icon"} size={19} aria-hidden="true" />
               <div className="pending-copy"><strong>{item.title}</strong><p>{descriptions[item.kind]}</p><code>{item.entity}</code></div>
               <button disabled={opening !== null} onClick={() => open(item)}>{opening === item.entity ? "Abrindo…" : item.action}<ChevronRight size={14} aria-hidden="true" /></button>
             </li>;

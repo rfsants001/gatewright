@@ -26,6 +26,7 @@ import { registerUsageResource, registerConfigResource } from "./resources.js";
 import { MemoryStore, memoryInput, memoryRef } from "../core/memory/store.js";
 import { inspectOperation, recoverOperation } from "../core/integrations/recovery.js";
 import { listOperations } from "../core/integrations/operations.js";
+import { registerEnvironmentTool } from "./environment-tool.js";
 
 const contextShape = {
   event: z.string(),
@@ -200,6 +201,9 @@ export function createMcpServer(
       return { ...text({ error: `unknown module '${id}'` }), isError: true };
     },
   );
+
+  // AUTO-13: environment_setup — plan, then confirm; privilege and login go back to the person.
+  registerEnvironmentTool(server);
 
   // R1: Skills as MCP prompts (gate.<name>) — zero-argument, body = skill markdown.
   const catalog = loadGateSkills();

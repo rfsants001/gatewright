@@ -13,6 +13,7 @@ import { MemoryPage, MemoryPicker } from "./memory.jsx";
 import { ContextHelp, helpErrorCode, HelpDrawer as IntegHelpDrawer } from "./help.jsx";
 import { CostTimeline, Usage } from "./usage.jsx";
 import { EnvironmentPanel, unavailableReason } from "./environment.jsx";
+import { SetupDialog } from "./setup.jsx";
 
 const gate = window.gatewright;
 const states = {
@@ -180,7 +181,7 @@ function Project({ cwd, data, loading, recents, busy, open, choose, connect, nav
   </>;
 }
 
-function Execution({ options, engine, setEngine, agents, agent, setAgent, model, setModel, task, setTask, state, busy, running, canReview, reviewBlocked, log, start, cancel, review, memoryPicker }) {
+function Execution({ options, engine, setEngine, agents, agent, setAgent, model, setModel, task, setTask, state, busy, running, canReview, reviewBlocked, onSetup, log, start, cancel, review, memoryPicker }) {
   const transcript = useRef(null);
   useEffect(() => {
     const panel = transcript.current;
@@ -218,6 +219,7 @@ function Execution({ options, engine, setEngine, agents, agent, setAgent, model,
         </div>
         <div className="panel-actions">
           {reviewBlocked && <small id="review-unavailable">Revisão de diff indisponível. {reviewBlocked.text} {reviewBlocked.fix}</small>}
+          {reviewBlocked && <button type="button" onClick={() => onSetup(reviewBlocked.capabilities)}>Configurar</button>}
           <button disabled={!canReview || !!reviewBlocked} aria-describedby={reviewBlocked ? "review-unavailable" : undefined} onClick={review}><GitCompareArrows size={14} aria-hidden="true" />Abrir diff</button>
         </div>
       </section>
@@ -376,7 +378,7 @@ function verificationLabel(result) {
   return "Registrado";
 }
 
-function IntegrationsPage({ cwd, cwdRef: cwdRefProp, data, operations, opsRef, saveProvider, propose, testIntegration, connect, bridgeRequest, refresh, onOperation }) {
+function IntegrationsPage({ cwd, cwdRef: cwdRefProp, data, operations, opsRef, saveProvider, propose, testIntegration, connect, bridgeRequest, refresh, onOperation, onSetup, onSetupOperation }) {
   // ── local state ──────────────────────────────────────────────────────────
   const [helpOpen, setHelpOpen] = useState(false);
   const helpBtnRef = useRef(null);
@@ -695,7 +697,8 @@ function IntegrationsPage({ cwd, cwdRef: cwdRefProp, data, operations, opsRef, s
     {proposal && renderInstallColumn()}
 
     {operationNotice && <p role="status" className="notice">{operationNotice}</p>}
-    <EnvironmentPanel environment={data.environment} request={bridgeRequest} onRefreshed={() => refresh()} />
+    <EnvironmentPanel environment={data.environment} operations={data.environment?.operations} request={bridgeRequest} onRefreshed={() => refresh()}
+      onSetup={onSetup} onOpenOperation={onSetupOperation} />
     {!!operations.length && <section className="surface section"><header className="panel-heading"><div><h2>Histórico de instalações</h2><p>Reabra etapas e confira recursos antes de repetir uma receita.</p></div></header><div className="table-wrap" tabIndex={0} role="region" aria-label="Configurações e projetos"><table><thead><tr><th>Operação</th><th>Estado</th><th>Atualizada</th><th>Ação</th></tr></thead><tbody>{operations.map((op) => <tr key={op.id}><th>{op.recipeKind}<small className="path-value"> · {op.id.slice(0, 8)}</small></th><td>{({ succeeded: "Concluída", partial: "Verificar recursos", failed: "Encerrada com falha", reverted: "Recursos removidos", running: "Em andamento", pending: "Pendente" })[op.status]}</td><td>{new Date(op.updatedAt).toLocaleString("pt-BR")}</td><td><button onClick={() => onOperation(op)}>Ver operação</button></td></tr>)}</tbody></table></div></section>}
     {/* Propose form + provider form */}
     <div className="settings-grid" style={{ marginTop: proposal ? 13 : 0 }}>
@@ -897,6 +900,7 @@ function App() {
   const [page, setPage] = useState("project");
   const [projectSection, setProjectSection] = useState("overview");
   const [focusedOperation, setFocusedOperation] = useState(null);
+  const [setup, setSetup] = useState(null);
   const [pendingVersion, setPendingVersion] = useState(0);
   const [cwd, setCwd] = useState("");
   const cwdRef = useRef("");
@@ -1181,6 +1185,8 @@ function App() {
     const detail = result.data;
     if (detail.kind === "review") {
       await review(detail.runId, detail.review);
+    } else if (detail.kind === "environment-operation") {
+      setSetup({ operation: detail.operation });
     } else if (detail.kind === "integration-failure") {
       setFocusedOperation(detail.operation);
       setPage("settings");
@@ -1325,7 +1331,7 @@ function App() {
           Escolha a pasta do repositório para continuar.
         </Empty> : page === "execution" ? <><Execution {...{
           options, engine: selectedEngine, setEngine, agents: data.agents, agent: agentId, setAgent: (id) => { setAgentId(id); setMemories([]); }, model, setModel, task, setTask, state, busy, running: state === "RUNNING",
-          canReview: !!runId && !busy, reviewBlocked: unavailableReason(data.environment, "review.diff"), log, start, cancel, review: () => review(),
+          canReview: !!runId && !busy, reviewBlocked: unavailableReason(data.environment, "review.diff"), onSetup: (select) => setSetup({ select }), log, start, cancel, review: () => review(),
           memoryPicker: <MemoryPicker key={cwd} cwd={cwd} request={bridgeRequest} agentId={agentId} selected={memories} onChange={setMemories} disabled={busy} />,
         }} /><TaskHistory key={cwd} cwd={cwd} request={bridgeRequest} version={pendingVersion} openTask={openHistoryTask} /></> : page === "usage" ? <Usage key={cwd} cwd={cwd} request={bridgeRequest} openTask={openHistoryTask} usage={data.usage} heading={<PageHeading title="Custos do projeto">Veja os valores e tokens registrados pelo Gatewright.</PageHeading>} /> : page === "agents" ? <AgentsPage cwd={cwd} cwdRef={cwdRef} catalog={data.skillDetails} agents={data.agents} preview={previewAgent}
           save={(agent) => saveLibrary("agent.save", "agent", agent, "Agente salvo no projeto.")}
@@ -1334,10 +1340,11 @@ function App() {
           : page === "skills" ? <SkillsPage cwd={cwd} cwdRef={cwdRef} catalog={data.skillDetails} save={(skill) => saveLibrary("skill.save", "skill", skill, "Skill salva no projeto.")}
           onNavigateAgent={(id) => { setPage("agents"); }} />
           : <>{focusedOperation && <OperationDetails key={focusedOperation.id} cwd={cwd} request={bridgeRequest} onChanged={() => refresh()} operation={focusedOperation} onClose={() => setFocusedOperation(null)} />}
-            <IntegrationsPage key={cwd} {...{ cwd, cwdRef, data, operations: data.operations ?? [], opsRef, saveProvider, propose, testIntegration, connect, bridgeRequest, refresh, onOperation: setFocusedOperation }} /></>}
+            <IntegrationsPage key={cwd} {...{ cwd, cwdRef, data, operations: data.operations ?? [], opsRef, saveProvider, propose, testIntegration, connect, bridgeRequest, refresh, onOperation: setFocusedOperation, onSetup: (select) => setSetup({ select }), onSetupOperation: (operation) => setSetup({ operation }) }} /></>}
     </div></main>
     <footer className={`statusbar ${footerNotice.tone}`} role="status">{footerNotice.tone === "success" ? <CircleCheck size={13} aria-hidden="true" /> : <span aria-hidden="true" />}{footerNotice.text}</footer>
     {modal && <Modal modal={modal} notice={notice} onClose={() => setModal(null)} />}
+    {setup && <SetupDialog select={setup.select} operation={setup.operation} request={bridgeRequest} onClose={() => setSetup(null)} onFinished={() => refresh()} />}
     {questions && <FlowQuestions key={questions.token} data={questions} notice={notice} onAnswer={answer} onStop={cancel} />}
     {resumedRun && !questions && <ResumedRunPanel title={resumedRun.title} onResume={resumeFlow} onStop={cancel} />}
   </div>;

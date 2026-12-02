@@ -85,6 +85,7 @@ function main(argv: string[]): number {
           "  desktop       open the desktop app",
           "  dashboard     terminal dashboard",
           "  doctor        diagnose the setup (status board)",
+          "  env           what this environment has; `env setup [--only git,...] [--yes]` installs what's missing",
           "  init          self-configure this project (wizard)",
           "  fix           configure only selected pending items",
           "  dogfood       set up governance for a real session",
@@ -156,6 +157,8 @@ async function runAsyncCommand(argv: string[]): Promise<number | null> {
     case "ui":
       return (await import("../ui/components/gallery.js")).runGallery();
     // Read-only / scriptable → plain text (headless-friendly).
+    case "env":
+      return (await import("../app/environment.js")).runEnvCommand(argv.slice(1));
     case "doctor":
       return (await plain()).textDoctor();
     case "history":

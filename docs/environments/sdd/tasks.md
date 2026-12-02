@@ -13,14 +13,18 @@
 
 ## E2 — Autoconfiguração (AUTO)
 
-- [ ] **E2-001** Executor por ambiente: sh / PowerShell / `wsl.exe` (AUTO-12). *Done when:* unit escolhe o shell e recusa receita incompatível.
-- [ ] **E2-002** Receitas versionadas por SO/gerenciador para git, hosts, python, docker, ollama, wsl (AUTO-03/04). *Done when:* plano por SO com executor falso; escopo usuário é padrão.
-- [ ] **E2-003** `environment.plan`/`apply`/`cancel` no bridge, com revisão, streaming, verificação e idempotência (AUTO-02/07/08/10). *Done when:* e2e com executor falso: plano → aplicar → re-detecção → evidência no journal.
-- [ ] **E2-004** Elevação: nativa (UAC/osascript/pkexec), senha via stdin, linha de comando + "Já rodei, verificar" (AUTO-05). *Done when:* teste prova que a senha não aparece em journal/log; modo manual re-detecta.
-- [ ] **E2-005** Passos "Ação sua" para login/licença; abrir terminal no ambiente certo (AUTO-06). *Done when:* smoke abre o terminal com o comando de login (fixture).
-- [ ] **E2-006** Reinício pendente e retomada via Pendências; remoção só do que a operação instalou (AUTO-09/11). *Done when:* operação `aguardando-reinicio` reaparece e verifica ao reabrir.
+- [x] **E2-001** Executor por ambiente: sh / PowerShell / `wsl.exe` (AUTO-12). *Done when:* unit escolhe o shell e recusa receita incompatível.
+- [x] **E2-002** Receitas versionadas por SO/gerenciador para git, hosts, python, docker, ollama, wsl (AUTO-03/04). *Done when:* plano por SO com executor falso; escopo usuário é padrão.
+  - 01/12: a receita `wsl` ficou para a E3 (junto com a capacidade `wsl`). Docker no dnf usa `moby-engine`; IDs/URLs conferidos contra o conhecimento atual, ainda **sem ensaio real** de instalação.
+- [x] **E2-003** `environment.plan`/`apply`/`cancel` no bridge, com revisão, streaming, verificação e idempotência (AUTO-02/07/08/10). *Done when:* e2e com executor falso: plano → aplicar → re-detecção → evidência no journal.
+  - 01/12: operações ficam em `GATEWRIGHT_HOME/environment/operations/` (máquina), não no journal `IntegrationOperation` do projeto — capacidade é da máquina. Aparecem em Pendências de qualquer projeto.
+- [x] **E2-004** Elevação: nativa (UAC/osascript/pkexec), senha via stdin, linha de comando + "Já rodei, verificar" (AUTO-05). *Done when:* teste prova que a senha não aparece em journal/log; modo manual re-detecta.
+- [x] **E2-005** Passos "Ação sua" para login/licença; abrir terminal no ambiente certo (AUTO-06). *Done when:* smoke abre o terminal com o comando de login (fixture).
+  - 01/12: abrir terminal coberto por teste unitário dos comandos por SO (Linux/Windows/macOS); o ensaio de abrir uma janela real ficou para o aceite manual.
+- [x] **E2-006** Reinício pendente e retomada via Pendências; remoção só do que a operação instalou (AUTO-09/11). *Done when:* operação `aguardando-reinicio` reaparece e verifica ao reabrir.
 - [ ] **E2-007** UI do botão "Configurar automaticamente" (global e por feature), plano, log ao vivo e modais de elevação (AUTO-01). *Done when:* smoke desktop completo com executor falso.
-- [ ] **E2-008** `gate env` / `gate env setup` e ferramenta MCP `environment_setup` em duas fases (AUTO-13). *Done when:* teste MCP: elevação via MCP vira linha de comando.
+  - 01/12: implementado; vista `setup-dialog` adicionada ao smoke responsivo, **não rodou localmente** (WSL sem libs do Electron). Marcar quando o CI ou uma sessão gráfica passar.
+- [x] **E2-008** `gate env` / `gate env setup` e ferramenta MCP `environment_setup` em duas fases (AUTO-13). *Done when:* teste MCP: elevação via MCP vira linha de comando.
 
 ## E3 — WSL (WSL)
 
