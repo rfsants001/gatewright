@@ -1,0 +1,109 @@
+// E2E (child-process): a feature whose capability is missing answers with a
+// structured, actionable error instead of a raw `spawn git ENOENT` (CAP-03), and the
+// snapshot ships the environment report + feature availability (CAP-01/05).
+
+import { afterEach, describe, expect, it } from "vitest";
+import { type ChildProcess, execFileSync, spawn } from "node:child_process";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { openRunJournal } from "../core/engine/run-journal.js";
+
+const GATE_CLI = new URL("../../dist/cli/gate.js", import.meta.url).pathname;
+type Reply = { result?: unknown; error?: string; errorCode?: string; capability?: string; fix?: string };
+
+const cleanup: (() => void)[] = [];
+afterEach(() => { for (const fn of cleanup.splice(0)) fn(); });
+
+function temp(prefix: string): string {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+function startBridge(env: NodeJS.ProcessEnv): (method: string, params?: Record<string, unknown>) => Promise<Reply> {
+  if (!existsSync(GATE_CLI)) throw new Error(`Needs compiled CLI at ${GATE_CLI}. Run \`npm run build\` first.`);
+  const proc: ChildProcess = spawn(process.execPath, [GATE_CLI, "bridge"], { stdio: ["pipe", "pipe", "pipe"], env });
+  cleanup.push(() => proc.kill());
+  const pending = new Map<number, (reply: Reply) => void>();
+  let buffer = "";
+  proc.stdout!.on("data", (chunk: Buffer) => {
+    buffer += chunk.toString("utf8");
+    const lines = buffer.split("\n");
+    buffer = lines.pop() ?? "";
+    for (const line of lines) {
+      let message: Reply & { id?: number };
+      try { message = JSON.parse(line); } catch { continue; }
+      if (typeof message.id === "number") { pending.get(message.id)?.(message); pending.delete(message.id); }
+    }
+  });
+  let next = 1;
+  return (method, params = {}) => new Promise((resolve) => {
+    const id = next++;
+    pending.set(id, resolve);
+    proc.stdin!.write(JSON.stringify({ id, method, params }) + "\n");
+  });
+}
+
+function isolatedEnv(extra: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
+  const home = temp("gw-cap-home-");
+  return { ...process.env, HOME: home, USERPROFILE: home, GATEWRIGHT_HOME: join(home, ".gatewright"),
+    GATEWRIGHT_PROJECTS: join(home, "projects.json"), ...extra };
+}
+
+function seedRun(cwd: string): string {
+  const runId = "run-00000000-0000-4000-8000-000000000001";
+  openRunJournal(cwd, runId).journal.append({ type: "ENGINE_EVENT", at: new Date().toISOString(), payload: { kind: "assistant", text: "ok", model: "m" } });
+  return runId;
+}
+
+function gitRepo(): string {
+  const dir = temp("gw-cap-repo-");
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: dir });
+  git("init", "-q");
+  git("-c", "user.email=t@gatewright.test", "-c", "user.name=T", "commit", "-q", "--allow-empty", "-m", "init");
+  writeFileSync(join(dir, "a.txt"), "x\n");
+  return dir;
+}
+
+describe("bridge — features degrade by capability", () => {
+  it("review without git answers CAPABILITY_MISSING with the way to unlock it", async () => {
+    const cwd = gitRepo();
+    const runId = seedRun(cwd);
+    const emptyBin = temp("gw-cap-bin-");
+    const env = isolatedEnv({ PATH: emptyBin });
+    delete env["SHELL"];
+    const rpc = startBridge(env);
+    expect((await rpc("open", { cwd })).error).toBeUndefined();
+    const reply = await rpc("review", { cwd, runId });
+    expect(reply).toMatchObject({ errorCode: "CAPABILITY_MISSING", capability: "git" });
+    expect(reply.error).toMatch(/Revisão de diff indisponível/);
+    expect(reply.fix).toMatch(/Git/);
+  });
+
+  it("review outside a repository answers NOT_A_REPOSITORY", async () => {
+    const cwd = temp("gw-cap-plain-");
+    const runId = seedRun(cwd);
+    const rpc = startBridge(isolatedEnv());
+    expect((await rpc("open", { cwd })).error).toBeUndefined();
+    const reply = await rpc("review", { cwd, runId });
+    expect(reply).toMatchObject({ errorCode: "NOT_A_REPOSITORY" });
+    expect(reply.fix).toMatch(/git init/);
+  });
+
+  it("ships the environment report and feature availability, with or without a project", async () => {
+    const rpc = startBridge(isolatedEnv());
+    const before = await rpc("environment.report");
+    const env = before.result as { report: { env: string; checkedAt: string; items: { id: string }[] }; features: Record<string, { available: boolean }> };
+    expect(env.report.env).toBe("local");
+    expect(env.report.items.map((item) => item.id)).toContain("git");
+    expect(env.features["skills"]).toEqual({ available: true });
+
+    const cwd = temp("gw-cap-snap-");
+    await rpc("open", { cwd });
+    const snapshot = (await rpc("snapshot", { cwd })).result as { environment: typeof env };
+    expect(snapshot.environment.report.checkedAt).toBe(env.report.checkedAt); // cached, not re-probed
+    const refreshed = (await rpc("environment.report", { refresh: true })).result as typeof env;
+    expect(refreshed.report.items.length).toBe(env.report.items.length);
+  });
+});

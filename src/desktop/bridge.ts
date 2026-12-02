@@ -42,6 +42,9 @@ import { integrationRevision, readHealth, recordHealthAttempt } from "../core/in
 import { inspectOperation, recoverOperation } from "../core/integrations/recovery.js";
 import { generateCodeMap, getCodeMap, readMapFile } from "../core/codemap/map.js";
 import { MemoryStore, memoryInput, memoryRef } from "../core/memory/store.js";
+import { detectCapabilities, type CapabilityReport } from "../core/env/capabilities.js";
+import { availabilityMap, featureCatalog } from "../core/env/features.js";
+import { errorReply, translateGitError } from "../core/env/unavailable.js";
 
 const requestSchema = z.object({ id: z.number(), method: z.string(), params: z.unknown().optional() });
 const projectPath = z.object({ cwd: z.string().min(1) });
@@ -68,6 +71,15 @@ export async function serveDesktop(): Promise<void> {
     | { title: string; atKind: "ask"; pendingAsk: false }
     | { title: string; atKind: "run" };
   const send = (value: unknown) => process.stdout.write(JSON.stringify(value) + "\n");
+  // Capabilities are probed once and reused by every snapshot; "Verificar de novo" refreshes.
+  let capabilities: Promise<CapabilityReport> | undefined;
+  async function environment(refresh = false) {
+    if (refresh || !capabilities) capabilities = detectCapabilities();
+    const report = await capabilities;
+    return { report, features: availabilityMap(report), catalog: featureCatalog(report) };
+  }
+  // Probe once at startup, in the background, so the first snapshot doesn't wait for it.
+  capabilities = detectCapabilities();
 
   function assertProject(value: unknown): string {
     const { cwd } = projectPath.parse(value);
@@ -76,7 +88,13 @@ export async function serveDesktop(): Promise<void> {
   }
 
   function review(cwd: string, runId: string) {
-    const git = (args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", timeout: 5000, maxBuffer: 8 * 1024 * 1024 });
+    const git = (args: string[]) => {
+      try {
+        return execFileSync("git", args, { cwd, encoding: "utf8", timeout: 5000, maxBuffer: 8 * 1024 * 1024, stdio: ["ignore", "pipe", "pipe"] });
+      } catch (error) {
+        throw translateGitError(error, "Revisão de diff");
+      }
+    };
     const status = git(["status", "--short", "--untracked-files=all"]);
     const untracked = git(["ls-files", "--others", "--exclude-standard", "-z"]).split("\0").filter((name) => name && !name.startsWith(".gatewright/"));
     let bytes = 0;
@@ -180,6 +198,9 @@ export async function serveDesktop(): Promise<void> {
       // project folder or its .gatewright config on disk.
       projects.remove(z.object({ path: z.string() }).parse(params).path);
       return projects.list();
+    }
+    if (method === "environment.report") {
+      return environment(z.object({ refresh: z.boolean().optional() }).optional().parse(params)?.refresh === true);
     }
     if (method === "cancel") {
       active.get(z.object({ runId: z.string() }).parse(params).runId)?.cancel();
@@ -312,6 +333,7 @@ export async function serveDesktop(): Promise<void> {
           configuration: terminalConfigStatus(cwd, z.enum(terminalHosts).parse(adapter.id)),
         })),
         operations: listOperations(cwd),
+        environment: await environment(),
         };
       }
       case "usage.get": {
@@ -639,7 +661,7 @@ export async function serveDesktop(): Promise<void> {
     const { id, method, params } = request.data;
     void call(method, params).then(
       (result) => send({ id, result }),
-      (error: unknown) => send({ id, error: error instanceof Error ? error.message : String(error) }),
+      (error: unknown) => send({ id, ...errorReply(error) }),
     );
   }
   for (const handle of active.values()) handle.cancel();

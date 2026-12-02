@@ -1,0 +1,99 @@
+// Feature → capability registry. Every product feature states which capabilities it
+// requires; a feature whose requirement is missing is shown as unavailable with the
+// way to unlock it, instead of failing when used. "unknown" never disables a feature
+// (fail-open: when detection can't tell, we let the action try).
+
+import type { CapabilityId, CapabilityItem, CapabilityReport } from "./capabilities.js";
+
+export type HostId = "claude-code" | "codex" | "gemini" | "opencode";
+
+export interface FeatureSpec {
+  label: string;
+  /** Capabilities that must not be missing. */
+  requires: CapabilityId[];
+  /** Capabilities that improve the feature but are not needed for it. */
+  enhancedBy?: CapabilityId[];
+  /** The feature runs through a terminal host chosen at use time (requires host.<id>). */
+  hostScoped?: boolean;
+}
+
+export const features = {
+  project: { label: "Projetos e pendências", requires: [] },
+  skills: { label: "Skills", requires: [] },
+  agents: { label: "Agentes", requires: [] },
+  memory: { label: "Memória", requires: [] },
+  costs: { label: "Custos e histórico", requires: [] },
+  integrations: { label: "Integrações e provedores", requires: [] },
+  "mcp.server": { label: "Servidor MCP", requires: [] },
+  "task.provider": { label: "Tarefa via provedor (API, proxy ou Ollama)", requires: [], enhancedBy: ["ollama"] },
+  "task.host": { label: "Tarefa e Flow via terminal", requires: [], hostScoped: true, enhancedBy: ["git"] },
+  "hooks.host": { label: "Conexão de hooks e MCP no terminal", requires: [], hostScoped: true },
+  "review.diff": { label: "Revisão de diff", requires: ["git"] },
+  "gate.proportion": { label: "Gate de proporção", requires: ["git"] },
+  "worktree.run": { label: "Worktree por execução", requires: ["git"] },
+  map: { label: "Mapa do projeto", requires: [], enhancedBy: ["git", "python"] },
+  "jev.scripts": { label: "Scripts do Jev", requires: ["python"], enhancedBy: ["ollama"] },
+  "integrations.docker": { label: "Integrações em contêiner", requires: ["docker"] },
+} as const satisfies Record<string, FeatureSpec>;
+
+export type FeatureId = keyof typeof features;
+
+/** Which feature each desktop bridge method belongs to. Kept exhaustive by a test against desktop/main.mjs. */
+export const methodFeature: Record<string, FeatureId> = {
+  projects: "project", "projects.remove": "project", open: "project", snapshot: "project",
+  "pending.list": "project", "pending.open": "project",
+  "environment.report": "project",
+  "skills.list": "skills", "skills.detail": "skills", "skill.save": "skills",
+  "agent.preview": "agents", "agent.save": "agents", "agent.update": "agents", "agent.delete": "agents",
+  "memory.list": "memory", "memory.upsert": "memory", "memory.delete": "memory", "memory.resolve": "memory",
+  "usage.get": "costs", "run.list": "costs", "run.detail": "costs",
+  "provider.save": "integrations", "integration.test": "integrations",
+  "integration.operation.get": "integrations", "integration.operation.inspect": "integrations", "integration.operation.recover": "integrations",
+  "customize.propose": "integrations", "customize.build": "integrations", "customize.apply": "integrations",
+  "terminal.preview": "hooks.host", "terminal.apply": "hooks.host", "terminal.test": "hooks.host",
+  run: "task.host", cancel: "task.host",
+  "flow.start": "task.host", "flow.answer": "task.host", "flow.stop": "task.host", "flow.resume": "task.host",
+  review: "review.diff", "review.decide": "review.diff",
+  "projectMap.get": "map", "projectMap.refresh": "map", "projectMap.openFile": "map",
+};
+
+export type Availability =
+  | { available: true }
+  | { available: false; missing: Pick<CapabilityItem, "id" | "label" | "fix">[] };
+
+/** Requirements of a feature, with the host substituted for host-scoped ones. */
+export function featureRequirements(feature: FeatureId, host?: HostId): CapabilityId[] {
+  const spec: FeatureSpec = features[feature];
+  return [...spec.requires, ...(spec.hostScoped && host ? [`host.${host}` as CapabilityId] : [])];
+}
+
+export function featureAvailability(report: CapabilityReport, feature: FeatureId, host?: HostId): Availability {
+  const missing = featureRequirements(feature, host)
+    .map((id) => report.items.find((item) => item.id === id))
+    .filter((item): item is CapabilityItem => item?.status === "missing")
+    .map(({ id, label, fix }) => ({ id, label, ...(fix ? { fix } : {}) }));
+  return missing.length ? { available: false, missing } : { available: true };
+}
+
+/** Availability of every non-host feature — what the desktop snapshot ships to the UI. */
+export function availabilityMap(report: CapabilityReport): Record<FeatureId, Availability> {
+  return Object.fromEntries((Object.keys(features) as FeatureId[])
+    .map((feature) => [feature, featureAvailability(report, feature)])) as Record<FeatureId, Availability>;
+}
+
+export interface FeatureEntry {
+  id: FeatureId;
+  label: string;
+  requires: CapabilityId[];
+  enhancedBy: CapabilityId[];
+  hostScoped: boolean;
+  availability: Availability;
+}
+
+/** Every feature with its requirements and current availability — what the Ambiente screen renders. */
+export function featureCatalog(report: CapabilityReport): FeatureEntry[] {
+  return (Object.keys(features) as FeatureId[]).map((id) => {
+    const spec: FeatureSpec = features[id];
+    return { id, label: spec.label, requires: [...spec.requires], enhancedBy: [...(spec.enhancedBy ?? [])], hostScoped: spec.hostScoped === true, availability: featureAvailability(report, id) };
+  });
+}
