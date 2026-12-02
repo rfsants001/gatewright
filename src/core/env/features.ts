@@ -34,6 +34,7 @@ export const features = {
   map: { label: "Mapa do projeto", requires: [], enhancedBy: ["git", "python"] },
   "jev.scripts": { label: "Scripts do Jev", requires: ["python"], enhancedBy: ["ollama"] },
   "integrations.docker": { label: "Integrações em contêiner", requires: ["docker"] },
+  "environment.setup": { label: "Configurar o ambiente automaticamente", requires: [] },
 } as const satisfies Record<string, FeatureSpec>;
 
 export type FeatureId = keyof typeof features;
@@ -43,6 +44,9 @@ export const methodFeature: Record<string, FeatureId> = {
   projects: "project", "projects.remove": "project", open: "project", snapshot: "project",
   "pending.list": "project", "pending.open": "project",
   "environment.report": "project",
+  "environment.plan": "environment.setup", "environment.apply": "environment.setup", "environment.answer": "environment.setup",
+  "environment.cancel": "environment.setup", "environment.command": "environment.setup", "environment.verify": "environment.setup",
+  "environment.remove": "environment.setup", "environment.operations": "environment.setup",
   "skills.list": "skills", "skills.detail": "skills", "skill.save": "skills",
   "agent.preview": "agents", "agent.save": "agents", "agent.update": "agents", "agent.delete": "agents",
   "memory.list": "memory", "memory.upsert": "memory", "memory.delete": "memory", "memory.resolve": "memory",

@@ -45,6 +45,7 @@ import { MemoryStore, memoryInput, memoryRef } from "../core/memory/store.js";
 import { detectCapabilities, type CapabilityReport } from "../core/env/capabilities.js";
 import { availabilityMap, featureCatalog } from "../core/env/features.js";
 import { errorReply, translateGitError } from "../core/env/unavailable.js";
+import { createSetupController } from "./environment-setup.js";
 
 const requestSchema = z.object({ id: z.number(), method: z.string(), params: z.unknown().optional() });
 const projectPath = z.object({ cwd: z.string().min(1) });
@@ -78,6 +79,7 @@ export async function serveDesktop(): Promise<void> {
     const report = await capabilities;
     return { report, features: availabilityMap(report), catalog: featureCatalog(report) };
   }
+  const setup = createSetupController({ send, onFinished: () => { capabilities = undefined; } });
 
   function assertProject(value: unknown): string {
     const { cwd } = projectPath.parse(value);
@@ -128,8 +130,14 @@ export async function serveDesktop(): Promise<void> {
   }
 
   function pendingItems(cwd: string) {
-    return listPending(cwd).filter((item) =>
-      !active.size || (item.kind !== "resumable-run" && item.kind !== "resumable-ask"));
+    const environmentItems = setup.attention().map((op) => ({
+      kind: "environment-operation" as const, entity: op.id, revision: op.updatedAt,
+      title: `Configuração do ambiente: ${op.items.map((item) => item.label).join(", ")}`,
+      action: op.status === "awaiting-restart" ? "Verificar após reiniciar" : "Ver e verificar",
+      link: { view: "settings", id: op.id },
+    }));
+    return [...listPending(cwd).filter((item) =>
+      !active.size || (item.kind !== "resumable-run" && item.kind !== "resumable-ask")), ...environmentItems];
   }
 
   function prepareReview(cwd: string, runId: string) {
@@ -199,6 +207,16 @@ export async function serveDesktop(): Promise<void> {
     }
     if (method === "environment.report") {
       return environment(z.object({ refresh: z.boolean().optional() }).optional().parse(params)?.refresh === true);
+    }
+    switch (method) {
+      case "environment.plan": return setup.plan(params);
+      case "environment.apply": return setup.apply(params);
+      case "environment.answer": return setup.answer(params);
+      case "environment.cancel": return setup.cancel(params);
+      case "environment.command": return setup.command(params);
+      case "environment.verify": return setup.verify(params);
+      case "environment.remove": return setup.remove(params);
+      case "environment.operations": return setup.list();
     }
     if (method === "cancel") {
       active.get(z.object({ runId: z.string() }).parse(params).runId)?.cancel();
@@ -622,13 +640,14 @@ export async function serveDesktop(): Promise<void> {
       }
       case "pending.open": {
         const { kind, entity, revision } = projectPath.extend({
-          kind: z.enum(["review", "resumable-run", "resumable-ask", "integration-failure"]),
+          kind: z.enum(["review", "resumable-run", "resumable-ask", "integration-failure", "environment-operation"]),
           entity: z.string().min(1), revision: z.string().min(1),
         }).parse(params);
         const item = pendingItems(cwd).find((entry) =>
           entry.kind === kind && entry.entity === entity && entry.revision === revision);
         if (!item) throw new Error("A pendência mudou. Atualize a lista antes de continuar.");
         if (kind === "review") return { kind, runId: entity, review: prepareReview(cwd, entity) };
+        if (kind === "environment-operation") return { kind, operation: await setup.verify({ operationId: entity }) };
         if (kind === "integration-failure") {
           const operation = operationSnapshot(cwd, entity);
           if (!operation) throw new Error("A operação mudou. Atualize a lista antes de continuar.");

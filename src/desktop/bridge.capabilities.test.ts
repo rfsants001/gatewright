@@ -107,3 +107,14 @@ describe("bridge — features degrade by capability", () => {
     expect(refreshed.report.items.length).toBe(env.report.items.length);
   });
 });
+
+describe("bridge — environment setup", () => {
+  it("plans without a project and refuses to apply a revision it never planned", async () => {
+    const rpc = startBridge(isolatedEnv());
+    const plan = (await rpc("environment.plan", { select: ["git"] })).result as { env: string; revision: string; items: { target: string }[] };
+    expect(plan.env).toBe("local");
+    expect(plan.items.map((item) => item.target)).toEqual(["git"]);
+    expect((await rpc("environment.apply", { revision: "nao-existe" })).error).toMatch(/plano mudou/);
+    expect((await rpc("environment.operations")).result).toEqual([]);
+  });
+});

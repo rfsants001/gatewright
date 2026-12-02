@@ -25,7 +25,7 @@ import { listOperations } from "../integrations/operations.js";
 
 // ── Public types ──────────────────────────────────────────────────────────────
 
-export type PendingKind = "review" | "resumable-run" | "resumable-ask" | "integration-failure";
+export type PendingKind = "review" | "resumable-run" | "resumable-ask" | "integration-failure" | "environment-operation";
 
 export interface PendingItem {
   kind: PendingKind;

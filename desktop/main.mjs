@@ -10,7 +10,8 @@ const renderer = fileURLToPath(new URL("./renderer/index.html", import.meta.url)
 const rendererUrl = pathToFileURL(renderer).href;
 const appIcon = fileURLToPath(new URL("./icon.png", import.meta.url));
 const methods = new Set([
-  "projects", "projects.remove", "open", "snapshot", "environment.report", "terminal.preview", "terminal.apply", "terminal.test", "provider.save",
+  "projects", "projects.remove", "open", "snapshot", "environment.report", "environment.plan", "environment.apply", "environment.answer", "environment.cancel",
+  "environment.verify", "environment.remove", "environment.operations", "terminal.preview", "terminal.apply", "terminal.test", "provider.save",
   "skill.save", "agent.preview", "agent.save", "agent.update", "agent.delete",
   "skills.list", "skills.detail", "integration.test", "integration.operation.get", "integration.operation.inspect", "integration.operation.recover",
   "customize.propose", "customize.build", "customize.apply", "run", "cancel", "review", "review.decide",
