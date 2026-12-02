@@ -87,7 +87,7 @@ Compare costs over a shared 7/30-day period by day, model, agent, provider, task
 
 #### Integrations
 
-Set up a model provider or describe an integration in plain language. Review the proposed steps before applying supported recipes for MCP endpoints, versioned npm packages, local Docker services, Git checkouts, Graphify, or Jev. Use the diagnostics to check host configuration and test MCP connections. Reopen installation history to inspect step evidence, reconcile existing resources or approve removal of resources proven to belong to that operation. Reconciliation never reinstalls.
+Set up a model provider or describe an integration in plain language. Review the proposed steps before applying supported recipes for MCP endpoints, versioned npm packages, local Docker services, Git checkouts, Graphify, or Jev. You can paste a GitHub link: a tool Gatewright knows (Graphify today, by name or by `github.com/Graphify-Labs/graphify`) becomes its recipe without calling any AI, and for any other repository the README is fetched and given to the AI as the installation documentation. Every package, version and URL in a proposal must appear in your request or in that README, so the AI can't invent a source. Graphify's version is optional: left blank, the newest stable `graphifyy` release on PyPI is pinned and shown in the review. Use the diagnostics to check host configuration and test MCP connections. Reopen installation history to inspect step evidence, reconcile existing resources or approve removal of resources proven to belong to that operation. Reconciliation never reinstalls.
 
 Connected terminal clients can inspect and recover operations through `integration_operation` and share versioned context through `memory_list`, `memory_upsert`, `memory_delete` and `memory_resolve`. They can also request integration proposals through `integrate_tool` and apply a reviewed proposal using its revision. The `set_module_enabled` tool enables or disables a registered module. See [integration tools](#integration-tools) for the request format.
 
@@ -155,6 +155,8 @@ interactive TUI sits on top for when you'd rather drive it by hand.
 - 📼 **Event-sourced core** — hash-chained journal, portable artifact store, run-binding, crash recovery, replay. Usage is aggregated into a **daily cost chart** in the desktop.
 - 🗂️ **31 curated skills** — reusable SKILL.md playbooks (SDD, code review, debugging, refactors, …) injected into runs.
 - 🌳 **Worktree-per-run isolation**, session leases with fencing, and native reconciliation of the agent's own tool calls.
+- 🧰 **Works with what the machine has** — a missing tool (git, a host CLI, Python, Docker) only turns off the features that need it, and **Configurar automaticamente** installs it after showing you the plan.
+- 🐧 **Windows + WSL** — the Windows app finds your WSL distros and opens projects inside them, with Git, hosts and hooks running in Linux.
 
 ---
 
@@ -259,10 +261,18 @@ and the read-only ones print plain text so they're headless-friendly.
 
 ## Install
 
-> Gatewright is in **alpha** and runs from source — there's no published package yet.
+> Gatewright is in **alpha**. Installers for Windows, Linux and macOS are built by the tag-based
+> release workflow and published as workflow artifacts (Actions → Release → `release-<os>`); they
+> are not code-signed yet. There's no npm package.
 
-**Requirements:** Node ≥ 22.12 and Git. (Jev additionally wants a local LLM endpoint — Ollama or
-LM Studio — but installs nothing itself.)
+**Installed app:** nothing else is required — it carries its own runtime. On Windows, the NSIS
+installer installs for the current user without administrator rights (`/S` installs silently).
+Git, the terminal hosts, Python and Docker are optional: each one unlocks the features that need it
+(see [Check and set up the environment](#check-and-set-up-the-environment)).
+
+**From source:** Node ≥ 22.12. Git is recommended (diff review, the proportion gate and
+worktree-per-run need it). Jev additionally wants a local LLM endpoint — Ollama or LM Studio — but
+installs nothing itself.
 
 ```sh
 git clone https://github.com/rfsants001/gatewright.git
@@ -317,13 +327,28 @@ The desktop shows the same report under **Integrações → Ambiente**. Its **Co
 
 ### Windows and WSL
 
-The Windows installer can work on projects inside WSL distros. Open a folder under `\\wsl.localhost\<distro>\…`, or use **Ambientes WSL** on the Projeto page. The first time, Gatewright copies itself into the distro (`~/.gatewright/runtime`, no administrator rights and no Node needed there). Git, the terminal hosts and the hooks then run inside Linux, and the configs it writes point at `~/.gatewright/runtime/current/gate`, which stays valid across updates. Switching between a Windows project and a WSL project waits for running work to finish.
+The Windows app works on projects inside WSL distros, like Docker Desktop does:
+
+- **Detection is automatic.** On start it lists the installed distros (`wsl.exe -l -q`, skipping Docker Desktop's internal ones) and shows them under **Projeto → Ambientes WSL**, each with the state of Gatewright inside it. Without WSL, **Integrações → Ambiente** offers to install it (`wsl --install -d Ubuntu`, administrator and a restart).
+- **One click per distro.** **Instalar Gatewright** copies the runtime the installer carries (a Linux Node plus the app, packed as one archive) into `~/.gatewright/runtime`. It takes a few seconds, needs no administrator rights and no Node in the distro, and links `~/.local/bin/gate` unless you already have one. After an app update the distro shows as outdated and updates the same way.
+- **Open a project** with the distro's **Abrir pasta no …** button, by picking any folder under `\\wsl.localhost\<distro>\…`, or from the recents (labelled `WSL · <distro>`). The project then runs through a bridge inside the distro: Git, the terminal hosts and the hooks are the Linux ones, and the Windows side needs none of them.
+- **Configs stay valid across updates.** Hooks and MCP entries written for a WSL project point at `~/.gatewright/runtime/current/gate`.
+- **Switching** between a Windows project and a WSL project waits for running work to finish.
+
+Only x64 distros are supported for now.
 
 ### Uninstall
 
 ```sh
 npm unlink -g gatewright     # remove the global `gate` binary (if you linked it)
 rm -rf ~/.gatewright         # remove gate-wide config, sessions and runs
+```
+
+On Windows, uninstall the app from **Settings → Apps → Gatewright**. Inside each WSL distro where
+you installed the runtime, remove it with:
+
+```sh
+rm -rf ~/.gatewright/runtime && [ -L ~/.local/bin/gate ] && rm ~/.local/bin/gate
 ```
 
 Per-project state lives in each repo's `.gatewright/` and `.specs/` — delete those folders to
@@ -453,6 +478,8 @@ gate skill new my-skill      # scaffold a SKILL.md + references/ folder
 | `GATEWRIGHT_SESSIONS_DIR` | Session / run state root | `~/.gatewright/sessions` |
 | `GATEWRIGHT_SKILLS_DIR` | Skills catalog root | `./skills` |
 | `GATEWRIGHT_JEV_CONFIG` | Jev config file path | `~/.gatewright/jev.config.json` |
+| `GATEWRIGHT_HOME` | Gate-wide config, memory and environment-setup operations | `~/.gatewright` |
+| `GATEWRIGHT_PROJECTS` | Registry of recent projects (with their environment) | `~/.gatewright/projects.json` |
 
 ---
 
