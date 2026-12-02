@@ -1,8 +1,9 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, shell } from "electron";
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, shell } from "electron";
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import { resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { openTerminal } from "./terminal-launch.mjs";
 
 // In dev (not packaged): launched by `gate desktop` → process.argv = [node, gate, initialProject?]
 // In packaged app: resolve node/gate from the app bundle; initialProject comes from a future launcher integration.
@@ -26,6 +27,7 @@ class Bridge {
   #busy = false;
   #flow = false;
   #closed = false;
+  #setup = false;
 
   constructor(window, node, gate) {
     this.#child = spawn(node, [gate, "bridge"], {
@@ -51,6 +53,7 @@ class Bridge {
         return;
       }
       if (message.event === "run.state") this.#busy = message.data === "RUNNING";
+      if (message.event === "environment.setup") this.#setup = message.data?.type !== "done";
       if (message.event === "flow.done" || message.event === "flow.error") this.#flow = false;
       if (!window.isDestroyed()) window.webContents.send("gate:state", message);
     });
@@ -71,7 +74,7 @@ class Bridge {
   }
 
   get installing() {
-    return [...this.#pending.values()].some(({ method }) => method === "customize.apply" || method === "projectMap.refresh" || method === "integration.operation.recover");
+    return this.#setup || [...this.#pending.values()].some(({ method }) => method === "customize.apply" || method === "projectMap.refresh" || method === "integration.operation.recover");
   }
 
   request(method, params) {
@@ -126,6 +129,23 @@ ipcMain.handle("gate:folder", async (event, options) => {
   const title = typeof options?.title === "string" ? options.title : "Abrir pasta de projeto";
   const result = await dialog.showOpenDialog(window, { title, properties: ["openDirectory"] });
   return result.canceled ? null : result.filePaths[0] ?? null;
+});
+// Setup commands the person runs themselves: the text always comes from the bridge,
+// looked up by the id of an open question — the renderer can't supply a command.
+async function setupCommand(event, askId) {
+  if (!trustedSender(event) || typeof askId !== "string") return { error: "Ação indisponível." };
+  const reply = await bridge.request("environment.command", { askId });
+  return reply.error ? { error: reply.error } : { command: reply.result.command };
+}
+ipcMain.handle("gate:open-terminal", async (event, askId) => {
+  const found = await setupCommand(event, askId);
+  return found.error ? found : openTerminal(found.command);
+});
+ipcMain.handle("gate:copy-command", async (event, askId) => {
+  const found = await setupCommand(event, askId);
+  if (found.error) return found;
+  clipboard.writeText(found.command);
+  return { copied: true };
 });
 ipcMain.handle("gate:initial-project", (event) => trustedSender(event) && initialProject ? resolve(initialProject) : null);
 

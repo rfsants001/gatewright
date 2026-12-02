@@ -113,7 +113,7 @@ export const recipes: Recipe[] = [
   // ── Docker ──
   { id: "docker-winget", target: "docker", platform: "win32", manager: "winget", label: "Docker Desktop via winget", source: "https://www.docker.com/products/docker-desktop/",
     userScope: false, restart: true, steps: [win(winget("Docker.DockerDesktop"), true)], uninstall: [win(wingetRemove("Docker.DockerDesktop"), true)],
-    after: [{ label: "Abra o Docker Desktop uma vez para concluir a configuração", command: "Docker Desktop" }] },
+    after: [{ label: "Abra o Docker Desktop uma vez para concluir a configuração", command: "Start-Process \"$env:ProgramFiles\\Docker\\Docker\\Docker Desktop.exe\"" }] },
   { id: "docker-apt", target: "docker", platform: "linux", manager: "apt", label: "Docker Engine via apt (docker.io)", source: "https://packages.debian.org/docker.io",
     userScope: false, steps: [sh(apt("docker.io"), true), sh(`usermod -aG docker "\${SUDO_USER:-$USER}"`, true)], uninstall: [sh(aptRemove("docker.io"), true)] },
   { id: "docker-dnf", target: "docker", platform: "linux", manager: "dnf", label: "Docker Engine via dnf (moby-engine)", source: "https://packages.fedoraproject.org/pkgs/moby-engine/moby-engine/",
