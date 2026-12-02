@@ -1,9 +1,15 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, shell } from "electron";
 import { spawn } from "node:child_process";
+import { existsSync, statSync } from "node:fs";
+import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { openTerminal } from "./terminal-launch.mjs";
+import { createEnvironments } from "./environments.mjs";
+import { decodeWslOutput, distroOf, fromUnc, listDistros, toUnc, wslEnv } from "../core/env/wsl.js";
+import { bridgeArgs, installScript, runtimeStatus, statusScript } from "../core/env/wsl-runtime.js";
+import { VERSION } from "../core/version.js";
 
 // In dev (not packaged): launched by `gate desktop` → process.argv = [node, gate, initialProject?]
 // In packaged app: resolve node/gate from the app bundle; initialProject comes from a future launcher integration.
@@ -29,12 +35,10 @@ class Bridge {
   #closed = false;
   #setup = false;
 
-  constructor(window, node, gate) {
-    this.#child = spawn(node, [gate, "bridge"], {
-      stdio: ["pipe", "pipe", "inherit"],
-      windowsHide: true,
-      env: app.isPackaged ? { ...process.env, ELECTRON_RUN_AS_NODE: "1" } : process.env,
-    });
+  #quiet = false;
+
+  constructor(window, command, args, env) {
+    this.#child = spawn(command, args, { stdio: ["pipe", "pipe", "inherit"], windowsHide: true, env });
     this.#child.stdin.on("error", () => this.#disconnect(window));
     this.#child.on("error", () => this.#disconnect(window));
     this.#child.on("close", () => this.#disconnect(window));
@@ -65,7 +69,7 @@ class Bridge {
     this.#busy = this.#flow = false;
     for (const { resolve: reply } of this.#pending.values()) reply({ error: "O serviço local foi encerrado. Abra o Gatewright novamente." });
     this.#pending.clear();
-    if (!window.isDestroyed()) window.webContents.send("gate:state", { event: "bridge.closed" });
+    if (!this.#quiet && !window.isDestroyed()) window.webContents.send("gate:state", { event: "bridge.closed" });
   }
 
   get busy() {
@@ -87,7 +91,12 @@ class Bridge {
     });
   }
 
+  get closed() {
+    return this.#closed;
+  }
+
   close() {
+    this.#quiet = true;
     this.#child.stdin.end();
   }
 }
@@ -110,7 +119,7 @@ if (process.platform === "win32") app.setAppUserModelId("io.gatewright.Desktop")
 nativeTheme.themeSource = "dark";
 
 let window;
-let bridge;
+let environments;
 let closeDialog = false;
 
 function trustedSender(event) {
@@ -120,21 +129,22 @@ function trustedSender(event) {
 
 ipcMain.handle("gate:request", async (event, method, params) => {
   if (!trustedSender(event) || !methods.has(method)) return { error: "Ação indisponível." };
-  const reply = await bridge.request(method, params);
-  if (method === "projectMap.openFile" && params?.reveal === true && reply?.result?.file) shell.showItemInFolder(reply.result.file);
+  const reply = await environments.request(method, params);
+  if (method === "projectMap.openFile" && params?.reveal === true && reply?.result?.file) shell.showItemInFolder(environments.hostPath(reply.result.file));
   return reply;
 });
 ipcMain.handle("gate:folder", async (event, options) => {
   if (!trustedSender(event)) return null;
   const title = typeof options?.title === "string" ? options.title : "Abrir pasta de projeto";
-  const result = await dialog.showOpenDialog(window, { title, properties: ["openDirectory"] });
+  const defaultPath = typeof options?.distro === "string" && /^[\w.-]+$/.test(options.distro) ? toUnc(options.distro, "/home") : undefined;
+  const result = await dialog.showOpenDialog(window, { title, properties: ["openDirectory"], ...(defaultPath ? { defaultPath } : {}) });
   return result.canceled ? null : result.filePaths[0] ?? null;
 });
 // Setup commands the person runs themselves: the text always comes from the bridge,
 // looked up by the id of an open question — the renderer can't supply a command.
 async function setupCommand(event, askId) {
   if (!trustedSender(event) || typeof askId !== "string") return { error: "Ação indisponível." };
-  const reply = await bridge.request("environment.command", { askId });
+  const reply = await environments.request("environment.command", { askId });
   return reply.error ? { error: reply.error } : { command: reply.result.command };
 }
 ipcMain.handle("gate:open-terminal", async (event, askId) => {
@@ -146,6 +156,64 @@ ipcMain.handle("gate:copy-command", async (event, askId) => {
   if (found.error) return found;
   clipboard.writeText(found.command);
   return { copied: true };
+});
+// ── Environments (local + WSL distros) ───────────────────────────────────────
+// Version of the runtime a distro must have; dev builds change it on every rebuild.
+function runtimeVersion() {
+  if (app.isPackaged) return VERSION;
+  try { return `${VERSION}-dev.${Math.floor(statSync(fileURLToPath(new URL("../cli/gate.js", import.meta.url))).mtimeMs)}`; }
+  catch { return `${VERSION}-dev`; }
+}
+const embeddedNode = app.isPackaged ? join(process.resourcesPath, "wsl-runtime", "node") : undefined;
+
+function runWsl(distro, script, onLine) {
+  return new Promise((done) => {
+    const child = spawn("wsl.exe", ["-d", distro, "--", "sh", "-c", script], { windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+    const chunks = [];
+    let pending = "";
+    const collect = (chunk) => {
+      chunks.push(chunk);
+      if (!onLine) return;
+      pending += chunk.toString("utf8").replace(/\0/g, "");
+      const lines = pending.split(/\r?\n/);
+      pending = lines.pop() ?? "";
+      for (const line of lines) if (line.trim()) onLine(line);
+    };
+    child.stdout.on("data", collect);
+    child.stderr.on("data", collect);
+    child.on("error", (error) => done({ ok: false, output: error.message }));
+    child.on("close", (code) => done({ ok: code === 0, output: decodeWslOutput(Buffer.concat(chunks)) }));
+  });
+}
+
+function createEnvironmentManager(target) {
+  return createEnvironments({
+    platform: process.platform,
+    listDistros,
+    runWsl,
+    wsl: { fromUnc, toUnc, distroOf, envOf: wslEnv },
+    runtime: {
+      version: runtimeVersion(),
+      statusScript,
+      status: runtimeStatus,
+      installScript: () => installScript({
+        appRoot: fileURLToPath(new URL("../../", import.meta.url)),
+        ...(embeddedNode && existsSync(embeddedNode) ? { node: embeddedNode } : {}),
+        version: runtimeVersion(),
+      }),
+    },
+    createBridge: ({ distro }) => distro
+      ? new Bridge(target, "wsl.exe", bridgeArgs(distro), process.env)
+      : new Bridge(target, node, [gate, "bridge"], app.isPackaged ? { ...process.env, ELECTRON_RUN_AS_NODE: "1" } : process.env),
+  });
+}
+
+ipcMain.handle("gate:environments", (event) => trustedSender(event) ? environments.list() : null);
+ipcMain.handle("gate:install-runtime", async (event, distro) => {
+  if (!trustedSender(event) || typeof distro !== "string") return { error: "Ação indisponível." };
+  return environments.installRuntime(distro, (line) => {
+    if (window && !window.isDestroyed()) window.webContents.send("gate:state", { event: "environment.runtime", data: { distro, line } });
+  });
 });
 ipcMain.handle("gate:initial-project", (event) => trustedSender(event) && initialProject ? resolve(initialProject) : null);
 
@@ -167,18 +235,18 @@ function createWindow() {
       spellcheck: false,
     },
   });
-  bridge = new Bridge(window, node, gate);
+  environments = createEnvironmentManager(window);
   window.webContents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
   window.webContents.session.setPermissionCheckHandler(() => false);
   window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   window.webContents.on("will-navigate", (event) => event.preventDefault());
   window.webContents.on("will-attach-webview", (event) => event.preventDefault());
   window.on("close", (event) => {
-    if (!bridge.busy) return;
+    if (!environments.busy) return;
     event.preventDefault();
     if (closeDialog) return;
     closeDialog = true;
-    void dialog.showMessageBox(window, bridge.installing ? {
+    void dialog.showMessageBox(window, environments.installing ? {
       type: "info", title: "Integração em andamento", message: "Aguarde o fim da aplicação antes de fechar.",
       buttons: ["Voltar à integração"],
     } : {
@@ -186,7 +254,7 @@ function createWindow() {
       buttons: ["Voltar à execução"],
     }).finally(() => { closeDialog = false; });
   });
-  window.on("closed", () => { bridge.close(); window = undefined; });
+  window.on("closed", () => { environments.close(); window = undefined; });
   window.once("ready-to-show", () => window.show());
   void window.loadFile(renderer).catch((error) => {
     console.error(error.message);

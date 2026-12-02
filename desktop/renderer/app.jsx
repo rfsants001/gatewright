@@ -14,6 +14,7 @@ import { ContextHelp, helpErrorCode, HelpDrawer as IntegHelpDrawer } from "./hel
 import { CostTimeline, Usage } from "./usage.jsx";
 import { EnvironmentPanel, unavailableReason } from "./environment.jsx";
 import { SetupDialog } from "./setup.jsx";
+import { envLabel, RuntimeInstallPrompt, WslPanel } from "./wsl.jsx";
 
 const gate = window.gatewright;
 const states = {
@@ -128,14 +129,14 @@ function ResumedRunPanel({ title, onResume, onStop }) {
   </dialog>;
 }
 
-function Project({ cwd, data, loading, recents, busy, open, choose, connect, navigate, removeProject }) {
-  const otherProjects = recents.filter((item) => item.path !== cwd);
+function Project({ cwd, projectEnv, data, loading, recents, busy, open, choose, chooseIn, connect, navigate, removeProject }) {
+  const otherProjects = recents.filter((item) => (item.location ?? item.path) !== cwd || (item.env ?? "local") !== projectEnv);
   const detected = data.hosts.filter((host) => host.installed).length;
   return <>
     {cwd ? <PageHeading title={leaf(cwd)} actions={
       <button className="primary" onClick={() => navigate("execution")}><Plus size={15} aria-hidden="true" />Nova tarefa</button>
     }>
-      <span className="project-path" title={cwd}>{cwd}</span>
+      <span className="project-path" title={cwd}>{projectEnv && projectEnv !== "local" && <span className="tag env-tag">{envLabel(projectEnv)}</span>} {cwd}</span>
     </PageHeading> : <Empty title="Abra um projeto para começar" action={
       <button className="primary" onClick={choose}><FolderOpen size={15} aria-hidden="true" />Abrir pasta…</button>
     }>
@@ -169,15 +170,16 @@ function Project({ cwd, data, loading, recents, busy, open, choose, connect, nav
     </div>}
     {!!otherProjects.length && <section className="section surface table-panel">
       <header className="panel-heading"><h2>Projetos recentes</h2></header>
-      <div className="rows">{otherProjects.map(({ path, name }) => <div key={path} className="recent-row">
+      <div className="rows">{otherProjects.map(({ path, name, env, location }) => <div key={path} className="recent-row">
         <button className="recent" onClick={() => open(path)} disabled={busy}>
-          <Clock3 size={15} aria-hidden="true" /><span><strong>{name}</strong><small>{path}</small></span><ChevronRight size={15} aria-hidden="true" />
+          <Clock3 size={15} aria-hidden="true" /><span><strong>{name}{env && env !== "local" && <span className="tag env-tag">{envLabel(env)}</span>}</strong><small>{location ?? path}</small></span><ChevronRight size={15} aria-hidden="true" />
         </button>
         <button className="recent-remove" aria-label={`Remover ${name} da lista`} title="Remover da lista" disabled={busy} onClick={() => removeProject(path, name)}>
           <Trash2 size={15} aria-hidden="true" />
         </button>
       </div>)}</div>
     </section>}
+    <WslPanel busy={busy} openFolder={chooseIn} current={projectEnv} />
   </>;
 }
 
@@ -901,6 +903,7 @@ function App() {
   const [projectSection, setProjectSection] = useState("overview");
   const [focusedOperation, setFocusedOperation] = useState(null);
   const [setup, setSetup] = useState(null);
+  const [projectEnv, setProjectEnv] = useState("local");
   const [pendingVersion, setPendingVersion] = useState(0);
   const [cwd, setCwd] = useState("");
   const cwdRef = useRef("");
@@ -937,11 +940,11 @@ function App() {
   async function request(method, params) {
     try {
       const reply = await gate.request(method, params);
-      if (reply.error) throw new Error(reply.fix ? `${reply.error} ${reply.fix}` : reply.error);
+      if (reply.error) throw Object.assign(new Error(reply.fix ? `${reply.error} ${reply.fix}` : reply.error), { code: reply.errorCode, distro: reply.distro });
       return { ok: true, data: reply.result };
     } catch (error) {
       notify(error.message, "error");
-      return { ok: false, error: error.message };
+      return { ok: false, error: error.message, errorCode: error.code, distro: error.distro };
     }
   }
 
@@ -980,8 +983,15 @@ function App() {
 
   async function open(path) {
     const result = await request("open", { cwd: path });
-    if (!result.ok) return;
+    if (!result.ok) {
+      if (result.errorCode === "RUNTIME_MISSING" || result.errorCode === "RUNTIME_OUTDATED") setModal({
+        title: `Gatewright no ${result.distro}`, summary: "Uma vez por distro.",
+        body: <RuntimeInstallPrompt distro={result.distro} outdated={result.errorCode === "RUNTIME_OUTDATED"} onInstalled={() => { setModal(null); void open(path); }} />,
+      });
+      return;
+    }
     const project = result.data.cwd;
+    setProjectEnv(result.data.env ?? "local");
     // P3-003: capture resumableFlow BEFORE setting cwdRef so the cwd guard on events
     // won't discard anything that arrives after we set cwdRef.current.
     const rf = result.data.resumableFlow ?? null;
@@ -1094,6 +1104,13 @@ function App() {
     void gate.initialProject().then((path) => { if (path) void open(path); });
     return unsubscribe;
   }, []);
+
+  async function chooseIn(distro) {
+    try {
+      const path = await gate.chooseFolder({ distro, title: `Abrir pasta no ${distro}` });
+      if (path) await open(path);
+    } catch (error) { notify(error.message, "error"); }
+  }
 
   async function choose() {
     try {
@@ -1326,7 +1343,7 @@ function App() {
         ? <MemoryPage key={cwd} cwd={cwd} request={bridgeRequest} agents={data.agents} />
         : projectSection === "pending" && cwd
         ? <PendingPage key={cwd} cwd={cwd} version={pendingVersion} request={bridgeRequest} onOpen={openPending} />
-        : <Project {...{ cwd, data, loading, recents, busy, open, choose, connect, navigate: setPage, removeProject }} />
+        : <Project {...{ cwd, projectEnv, data, loading, recents, busy, open, choose, chooseIn, connect, navigate: setPage, removeProject }} />
         : !cwd ? <Empty title="Abra um projeto" action={<button className="primary" onClick={choose}>Abrir pasta…</button>}>
           Escolha a pasta do repositório para continuar.
         </Empty> : page === "execution" ? <><Execution {...{
