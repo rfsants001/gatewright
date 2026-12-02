@@ -12,6 +12,7 @@ import { CodeMapPage } from "./codemap.jsx";
 import { MemoryPage, MemoryPicker } from "./memory.jsx";
 import { ContextHelp, helpErrorCode, HelpDrawer as IntegHelpDrawer } from "./help.jsx";
 import { CostTimeline, Usage } from "./usage.jsx";
+import { EnvironmentPanel, unavailableReason } from "./environment.jsx";
 
 const gate = window.gatewright;
 const states = {
@@ -179,7 +180,7 @@ function Project({ cwd, data, loading, recents, busy, open, choose, connect, nav
   </>;
 }
 
-function Execution({ options, engine, setEngine, agents, agent, setAgent, model, setModel, task, setTask, state, busy, running, canReview, log, start, cancel, review, memoryPicker }) {
+function Execution({ options, engine, setEngine, agents, agent, setAgent, model, setModel, task, setTask, state, busy, running, canReview, reviewBlocked, log, start, cancel, review, memoryPicker }) {
   const transcript = useRef(null);
   useEffect(() => {
     const panel = transcript.current;
@@ -215,7 +216,10 @@ function Execution({ options, engine, setEngine, agents, agent, setAgent, model,
         <div ref={transcript} className="transcript" tabIndex={0} aria-label="Registro da tarefa">
           {log ? <pre>{log}</pre> : <p>A saída aparece quando a tarefa começa.</p>}
         </div>
-        <div className="panel-actions"><button disabled={!canReview} onClick={review}><GitCompareArrows size={14} aria-hidden="true" />Abrir diff</button></div>
+        <div className="panel-actions">
+          {reviewBlocked && <small id="review-unavailable">Revisão de diff indisponível. {reviewBlocked.text} {reviewBlocked.fix}</small>}
+          <button disabled={!canReview || !!reviewBlocked} aria-describedby={reviewBlocked ? "review-unavailable" : undefined} onClick={review}><GitCompareArrows size={14} aria-hidden="true" />Abrir diff</button>
+        </div>
       </section>
     </div>
   </>;
@@ -691,6 +695,7 @@ function IntegrationsPage({ cwd, cwdRef: cwdRefProp, data, operations, opsRef, s
     {proposal && renderInstallColumn()}
 
     {operationNotice && <p role="status" className="notice">{operationNotice}</p>}
+    <EnvironmentPanel environment={data.environment} request={bridgeRequest} onRefreshed={() => refresh()} />
     {!!operations.length && <section className="surface section"><header className="panel-heading"><div><h2>Histórico de instalações</h2><p>Reabra etapas e confira recursos antes de repetir uma receita.</p></div></header><div className="table-wrap" tabIndex={0} role="region" aria-label="Configurações e projetos"><table><thead><tr><th>Operação</th><th>Estado</th><th>Atualizada</th><th>Ação</th></tr></thead><tbody>{operations.map((op) => <tr key={op.id}><th>{op.recipeKind}<small className="path-value"> · {op.id.slice(0, 8)}</small></th><td>{({ succeeded: "Concluída", partial: "Verificar recursos", failed: "Encerrada com falha", reverted: "Recursos removidos", running: "Em andamento", pending: "Pendente" })[op.status]}</td><td>{new Date(op.updatedAt).toLocaleString("pt-BR")}</td><td><button onClick={() => onOperation(op)}>Ver operação</button></td></tr>)}</tbody></table></div></section>}
     {/* Propose form + provider form */}
     <div className="settings-grid" style={{ marginTop: proposal ? 13 : 0 }}>
@@ -928,7 +933,7 @@ function App() {
   async function request(method, params) {
     try {
       const reply = await gate.request(method, params);
-      if (reply.error) throw new Error(reply.error);
+      if (reply.error) throw new Error(reply.fix ? `${reply.error} ${reply.fix}` : reply.error);
       return { ok: true, data: reply.result };
     } catch (error) {
       notify(error.message, "error");
@@ -1213,7 +1218,7 @@ function App() {
   async function bridgeRequest(method, params) {
     try {
       const reply = await gate.request(method, params);
-      if (reply.error) throw new Error(reply.error);
+      if (reply.error) throw new Error(reply.fix ? `${reply.error} ${reply.fix}` : reply.error);
       return { ok: true, data: reply.result };
     } catch (error) {
       return { ok: false, error: error.message };
@@ -1320,7 +1325,7 @@ function App() {
           Escolha a pasta do repositório para continuar.
         </Empty> : page === "execution" ? <><Execution {...{
           options, engine: selectedEngine, setEngine, agents: data.agents, agent: agentId, setAgent: (id) => { setAgentId(id); setMemories([]); }, model, setModel, task, setTask, state, busy, running: state === "RUNNING",
-          canReview: !!runId && !busy, log, start, cancel, review: () => review(),
+          canReview: !!runId && !busy, reviewBlocked: unavailableReason(data.environment, "review.diff"), log, start, cancel, review: () => review(),
           memoryPicker: <MemoryPicker key={cwd} cwd={cwd} request={bridgeRequest} agentId={agentId} selected={memories} onChange={setMemories} disabled={busy} />,
         }} /><TaskHistory key={cwd} cwd={cwd} request={bridgeRequest} version={pendingVersion} openTask={openHistoryTask} /></> : page === "usage" ? <Usage key={cwd} cwd={cwd} request={bridgeRequest} openTask={openHistoryTask} usage={data.usage} heading={<PageHeading title="Custos do projeto">Veja os valores e tokens registrados pelo Gatewright.</PageHeading>} /> : page === "agents" ? <AgentsPage cwd={cwd} cwdRef={cwdRef} catalog={data.skillDetails} agents={data.agents} preview={previewAgent}
           save={(agent) => saveLibrary("agent.save", "agent", agent, "Agente salvo no projeto.")}

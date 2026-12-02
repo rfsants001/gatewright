@@ -43,7 +43,7 @@ import { inspectOperation, recoverOperation } from "../core/integrations/recover
 import { generateCodeMap, getCodeMap, readMapFile } from "../core/codemap/map.js";
 import { MemoryStore, memoryInput, memoryRef } from "../core/memory/store.js";
 import { detectCapabilities, type CapabilityReport } from "../core/env/capabilities.js";
-import { availabilityMap } from "../core/env/features.js";
+import { availabilityMap, featureCatalog } from "../core/env/features.js";
 import { errorReply, translateGitError } from "../core/env/unavailable.js";
 
 const requestSchema = z.object({ id: z.number(), method: z.string(), params: z.unknown().optional() });
@@ -76,7 +76,7 @@ export async function serveDesktop(): Promise<void> {
   async function environment(refresh = false) {
     if (refresh || !capabilities) capabilities = detectCapabilities();
     const report = await capabilities;
-    return { report, features: availabilityMap(report) };
+    return { report, features: availabilityMap(report), catalog: featureCatalog(report) };
   }
 
   function assertProject(value: unknown): string {

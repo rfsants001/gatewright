@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { CapabilityItem, CapabilityReport, CapabilityStatus } from "./capabilities.js";
-import { availabilityMap, featureAvailability, features, methodFeature } from "./features.js";
+import { availabilityMap, featureAvailability, featureCatalog, features, methodFeature } from "./features.js";
 
 function report(statuses: Partial<Record<CapabilityItem["id"], CapabilityStatus>>): CapabilityReport {
   const ids: CapabilityItem["id"][] = ["git", "host.claude-code", "host.codex", "host.gemini", "host.opencode", "python", "docker", "ollama"];
@@ -49,5 +49,12 @@ describe("feature registry", () => {
 
   it("does not disable a feature when detection could not tell (unknown)", () => {
     expect(featureAvailability(report({ git: "unknown" }), "review.diff")).toEqual({ available: true });
+  });
+
+  it("lists every feature with its requirements for the Ambiente screen", () => {
+    const catalog = featureCatalog(report({ git: "missing" }));
+    expect(catalog.map((entry) => entry.id).sort()).toEqual(Object.keys(features).sort());
+    expect(catalog.find((entry) => entry.id === "review.diff")).toMatchObject({ requires: ["git"], availability: { available: false } });
+    expect(catalog.find((entry) => entry.id === "map")).toMatchObject({ requires: [], enhancedBy: ["git", "python"], availability: { available: true } });
   });
 });

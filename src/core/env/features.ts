@@ -80,3 +80,20 @@ export function availabilityMap(report: CapabilityReport): Record<FeatureId, Ava
   return Object.fromEntries((Object.keys(features) as FeatureId[])
     .map((feature) => [feature, featureAvailability(report, feature)])) as Record<FeatureId, Availability>;
 }
+
+export interface FeatureEntry {
+  id: FeatureId;
+  label: string;
+  requires: CapabilityId[];
+  enhancedBy: CapabilityId[];
+  hostScoped: boolean;
+  availability: Availability;
+}
+
+/** Every feature with its requirements and current availability — what the Ambiente screen renders. */
+export function featureCatalog(report: CapabilityReport): FeatureEntry[] {
+  return (Object.keys(features) as FeatureId[]).map((id) => {
+    const spec: FeatureSpec = features[id];
+    return { id, label: spec.label, requires: [...spec.requires], enhancedBy: [...(spec.enhancedBy ?? [])], hostScoped: spec.hostScoped === true, availability: featureAvailability(report, id) };
+  });
+}

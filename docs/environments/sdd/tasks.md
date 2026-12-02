@@ -9,6 +9,7 @@
 - [x] **E1-003** Erro `CAPABILITY_MISSING` no bridge; `review()` sem git não estoura `ENOENT` (CAP-03). *Done when:* teste com PATH sem git retorna o código + fix.
 - [x] **E1-004** Gates dependentes de git fazem fail-open; aviso único na tela Ambiente (CAP-04). *Done when:* teste de hook sem git: secret-guard nega `.env`, proportion não bloqueia.
 - [ ] **E1-005** Tela Ambiente (Integrações) e estados "indisponível + como liberar" nas features (CAP-05/06), no visual retro. *Done when:* smoke desktop com capacidades falsas.
+  - 01/12: implementado (painel Ambiente em Integrações, "Abrir diff" desabilitado com motivo, erro com o "como liberar"). Smoke responsivo ganhou a vista `environment`, mas **não rodou localmente** (WSL sem libnss3/libasound/libxss pro Electron). Marcar quando o CI ou uma sessão gráfica passar.
 
 ## E2 — Autoconfiguração (AUTO)
 

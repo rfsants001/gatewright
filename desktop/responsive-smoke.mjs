@@ -205,6 +205,7 @@ try {
     ["tasks", "Tarefas", null, ".execution-grid"],
     ["costs", "Custos", null, ".attribution-bars"],
     ["connections", "Integrações", null, ".settings-grid"],
+    ["environment", "Integrações", null, "#environment-title"],
     ["agents", "Agentes", null, ".agent-split"],
     ["skills", "Skills", null, ".lib-split"],
   ]) {
