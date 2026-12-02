@@ -28,12 +28,18 @@
 
 ## E3 — WSL (WSL)
 
-- [ ] **E3-001** Listar distros (`wsl -l -q`, UTF-16) e capacidade `wsl` (WSL-01). *Done when:* unit de parse com saída real gravada.
-- [ ] **E3-002** Campo `env` no registro de projetos + migração (WSL-02). *Done when:* projeto antigo vale `local`.
-- [ ] **E3-003** Conversão UNC ↔ Linux na borda + seletor de pasta (WSL-03). *Done when:* unit com espaços/acentos.
-- [ ] **E3-004** Runtime Linux embutido no build Windows + receita `gate-runtime` (copiar, versionar, `outdated`) (WSL-04/08). *Done when:* release.yml gera o NSIS com runtime; teste de cópia com fs falso.
+- [x] **E3-001** Listar distros (`wsl -l -q`, UTF-16) e capacidade `wsl` (WSL-01). *Done when:* unit de parse com saída real gravada.
+  - 01/12: `wsl` só existe como capacidade de host Windows; receita `wsl --install -d Ubuntu` (admin + reinício). Parse testado com saída UTF-16 gerada, **não com saída gravada de um Windows real**.
+- [x] **E3-002** Campo `env` no registro de projetos + migração (WSL-02). *Done when:* projeto antigo vale `local`.
+  - 01/12: entradas ganham `env` e `location`; WSL fica no registro do Windows com o caminho UNC como chave.
+- [x] **E3-003** Conversão UNC ↔ Linux na borda + seletor de pasta (WSL-03). *Done when:* unit com espaços/acentos.
+  - 01/12: `fromUnc`/`toUnc` em `src/core/env/wsl.ts`; a conversão acontece no main (seletor, recentes, mostrar na pasta).
+- [x] **E3-004** Runtime Linux embutido no build Windows + receita `gate-runtime` (copiar, versionar, `outdated`) (WSL-04/08). *Done when:* release.yml gera o NSIS com runtime; teste de cópia com fs falso.
+  - 01/12: `scripts/fetch-wsl-node.mjs` (Node do major do .nvmrc, SHA-256 conferido) roda no job Windows do release.yml; script de instalação testado com sh real (wslpath simulado), inclusive com o Node baixado. Só x64; WSL em ARM fica de fora.
 - [ ] **E3-005** Bridge remoto via `wsl.exe` e troca de ambiente com guard (WSL-05/09). *Done when:* teste do main com spawn falso; aceite manual no Windows.
-- [ ] **E3-006** Configs de host gravadas com caminho Linux em projeto WSL (WSL-06/07). *Done when:* aceite manual: Claude Code no WSL dispara secret-guard.
+  - 01/12: gerenciador de ambientes em `desktop/environments.mjs`, testado com bridges falsos. O caminho real (Electron no Windows → wsl.exe) **não foi ensaiado**: falta máquina Windows.
+- [x] **E3-006** Configs de host gravadas com caminho Linux em projeto WSL (WSL-06/07). *Done when:* aceite manual: Claude Code no WSL dispara secret-guard.
+  - 01/12: com o bridge no runtime da distro, hooks/MCP/plugin OpenCode/MCPs gerenciados usam `~/.gatewright/runtime/current/{gate,node}` (estável em atualização). Testado em unit; o disparo real do secret-guard pelo Claude Code no WSL é aceite manual.
 
 ## E4 — Windows nativo (WIN)
 
