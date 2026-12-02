@@ -835,15 +835,15 @@ function ProposeForm({ providers, hosts, providerId, setProviderId, generating, 
         </select></label>
         <label>Modelo<input name="model" placeholder="Informe o ID ao usar Ollama" /></label>
       </div>
-      <label>Mudança<textarea name="prompt" rows="3" maxLength={4000} required placeholder="Ex.: conecte o MCP em https://exemplo.com/mcp." /></label>
-      <p>Você pode indicar um pacote MCP do npm, uma imagem Docker, um repositório Git, Graphify ou Jev.</p>
+      <label>Mudança<textarea name="prompt" rows="3" maxLength={4000} required placeholder="Ex.: instale https://github.com/Graphify-Labs/graphify ou conecte o MCP em https://exemplo.com/mcp." /></label>
+      <p>Pode colar o link do GitHub: ferramentas conhecidas (como o Graphify) são montadas sem IA, e nos outros repositórios o README é lido como documentação de instalação. Também vale um pacote MCP do npm, uma imagem Docker ou o Jev.</p>
       <details><summary>Anexar instruções de instalação</summary>
         <label>Trecho da documentação<textarea name="reference" rows="3" maxLength={12000} placeholder="Cole a fonte, os pré-requisitos e a versão." /></label>
         <p>O provedor escolhido recebe o pedido e este trecho. Remova chaves e tokens antes de enviar.</p>
       </details>
       {proposeError && <p className="form-error" role="alert">{proposeError}</p>}
       <div className="actions">
-        <button className="primary" disabled={generating || !providers.length}>
+        <button className="primary" disabled={generating}>
           {generating ? "Gerando proposta…" : "Gerar proposta"}
         </button>
       </div>
@@ -882,11 +882,12 @@ function AddIntegrationCard({ onBuild, busy, error, graphifyVersion }) {
       <form className="structured-row" onSubmit={(event) => {
         event.preventDefault();
         const form = new FormData(event.currentTarget);
-        onBuild({ kind: "graphify", version: form.get("version").trim() });
+        const version = form.get("version").trim();
+        onBuild({ kind: "graphify", ...(version ? { version } : {}) });
       }}>
-        <strong>Graphify</strong>
+        <div><strong>Graphify</strong><p>Mapa do código. Deixe a versão em branco para usar a mais recente do PyPI.</p></div>
         <div className="form-grid">
-          <label>Versão<input name="version" placeholder="1.2.3" defaultValue={graphifyVersion} pattern="\d+\.\d+\.\d+" required /></label>
+          <label>Versão (opcional)<input name="version" placeholder="mais recente" defaultValue={graphifyVersion} pattern="\d+\.\d+\.\d+" /></label>
         </div>
         <div className="actions"><button disabled={busy}>Propor Graphify</button></div>
       </form>

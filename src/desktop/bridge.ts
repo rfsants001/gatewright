@@ -33,7 +33,8 @@ import { applyTerminal, planRevision, planTerminal, terminalConfigStatus, termin
 import { testGatewrightMcp, testManagedMcp } from "../app/integration-diagnostics.js";
 import { providerAdapter, providers, providerSchema, saveProvider, type Provider } from "../app/providers.js";
 import { completeViaCli, isCliCompletionId } from "../app/cli-completion.js";
-import { applyChange, changeRevision, describeChange, recipeSchema, skillChangeSchema, type Change } from "../app/customize.js";
+import { applyChange, changeRevision, describeChange, recipeSchema, recognizedChange, resolveRecipe, skillChangeSchema, type Change } from "../app/customize.js";
+import { fetchReadme, githubRepos } from "../core/integrations/known-tools.js";
 import { applyIntegration, proposeIntegration, type CompleteFn } from "../core/integrations/configure.js";
 import { listOperations, operationSnapshot } from "../core/integrations/operations.js";
 import { listPending } from "../core/pending/projection.js";
@@ -485,10 +486,22 @@ export async function serveDesktop(): Promise<void> {
         return skillDetail(cwd, name);
       }
       case "customize.propose": {
-        const { providerId, model, prompt, reference } = projectPath.extend({
+        const { providerId, model, prompt, reference: given } = projectPath.extend({
           providerId: z.string(), model: z.string().optional(), prompt: z.string().trim().min(1).max(4000),
           reference: z.string().trim().max(12_000).optional(),
         }).parse(params);
+        // A tool Gatewright knows (named, or its GitHub link pasted) needs no AI at all.
+        const known = await recognizedChange(`${prompt}\n${given ?? ""}`);
+        if (known) {
+          const revision = changeRevision(cwd, known.change);
+          if (proposals.size >= 20) proposals.clear();
+          proposals.set(revision, { cwd, change: known.change });
+          const plan = describeChange(cwd, known.change);
+          return { revision, change: known.change, plan: { ...plan, steps: [...known.notes, ...plan.steps] } };
+        }
+        // Any other GitHub link: its README goes to the AI as the installation documentation.
+        const repo = given ? undefined : githubRepos(prompt)[0];
+        const reference = given || (repo ? await fetchReadme(repo).catch(() => undefined) : undefined);
         // Two sources: a configured HTTP provider, or an installed subscription
         // CLI (claude-code/codex) addressed as "host:<id>".
         const hostId = providerId.startsWith("host:") ? providerId.slice("host:".length) : null;
@@ -515,11 +528,12 @@ export async function serveDesktop(): Promise<void> {
         // Structured path: build a deterministic recipe straight from typed fields,
         // no LLM. Shares the proposals map + review/apply flow with customize.propose.
         const { recipe } = projectPath.extend({ recipe: recipeSchema }).parse(params);
-        const change: Change = recipe;
+        const { change, notes } = await resolveRecipe(recipe);
         const revision = changeRevision(cwd, change);
         if (proposals.size >= 20) proposals.clear();
         proposals.set(revision, { cwd, change });
-        return { revision, change, plan: describeChange(cwd, change) };
+        const plan = describeChange(cwd, change);
+        return { revision, change, plan: { ...plan, steps: [...notes, ...plan.steps] } };
       }
       case "customize.apply": {
         const { revision } = projectPath.extend({ revision: z.string() }).parse(params);

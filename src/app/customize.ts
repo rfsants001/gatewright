@@ -12,6 +12,7 @@ import {
   containerMcpUrl, containerRecipe, installContainer, installGitProject, installGraphify, installNpmMcp, npmMcpRecipe,
 } from "./integration-install.js";
 import type { Executor } from "../core/provision/types.js";
+import { latestPypiVersion, recognizeTool, type FetchLike } from "../core/integrations/known-tools.js";
 
 const store = new FileArtifactStore();
 const configs = new ConfigStore(store);
@@ -27,6 +28,8 @@ export const skillChangeSchema = z.object({
 // two never drift — notably the jev endpoint refinement.
 const linkProjectRecipe = z.object({ kind: z.literal("link-project"), path: z.string().min(1).max(1024) }).strict();
 const graphifyRecipe = z.object({ kind: z.literal("graphify"), version: z.string().regex(/^\d+\.\d+\.\d+$/) }).strict();
+// Form/recognition input: the version may be left out and is then resolved from PyPI (resolveRecipe).
+const graphifyRequest = graphifyRecipe.extend({ version: graphifyRecipe.shape.version.optional() }).strict();
 const jevRecipe = z.object({ kind: z.literal("jev"), endpoint: z.url().refine((value) => {
   const url = new URL(value);
   return url.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)
@@ -59,8 +62,28 @@ export type Change = z.infer<typeof changeSchema>;
 
 // Structured-input path: the deterministic recipes a GUI form can build directly,
 // bypassing the LLM. A subset of changeSchema, so a built recipe is already a valid Change.
-export const recipeSchema = z.discriminatedUnion("kind", [linkProjectRecipe, graphifyRecipe, jevRecipe]);
+export const recipeSchema = z.discriminatedUnion("kind", [linkProjectRecipe, graphifyRequest, jevRecipe]);
 export type IntegrationRecipe = z.infer<typeof recipeSchema>;
+
+/**
+ * Turn a form recipe into a reviewable Change. A Graphify request without a version gets
+ * the newest stable release of graphifyy from PyPI, pinned in the change so the review
+ * shows exactly what will install and the install stays reproducible.
+ */
+export async function resolveRecipe(recipe: IntegrationRecipe, fetchImpl?: FetchLike): Promise<{ change: Change; notes: string[] }> {
+  if (recipe.kind !== "graphify" || recipe.version) return { change: recipe as Change, notes: [] };
+  const version = await latestPypiVersion("graphifyy", fetchImpl);
+  return { change: { kind: "graphify", version }, notes: [`Versão ${version}: a mais recente do graphifyy no PyPI agora. Ela fica fixada nesta instalação.`] };
+}
+
+/** A request that names a tool Gatewright installs without AI (by name or repository link). */
+export async function recognizedChange(text: string, fetchImpl?: FetchLike): Promise<{ change: Change; notes: string[] } | undefined> {
+  const tool = recognizeTool(text);
+  if (!tool) return undefined;
+  const asked = new RegExp(`${tool.names.source}[^\\n]{0,40}?\\b(\\d+\\.\\d+\\.\\d+)\\b`, "i").exec(text)?.[1];
+  const resolved = await resolveRecipe({ kind: "graphify", ...(asked ? { version: asked } : {}) }, fetchImpl);
+  return { change: resolved.change, notes: [`Reconhecido: ${tool.label}. A receita é montada sem IA.`, ...resolved.notes] };
+}
 
 export function customizationPrompt(): string {
   const skill = parseSkill(readFileSync(join(bundledGateSkillsRoot(), "_system", "configure-integration", "SKILL.md"), "utf8"));
