@@ -12,7 +12,18 @@ describe("detectCapabilities", () => {
     const report = await detectCapabilities({ probe: probeFrom({}), now: fixed, env: "wsl:Ubuntu" });
     expect(report.env).toBe("wsl:Ubuntu");
     expect(report.checkedAt).toBe("2026-12-01T12:00:00.000Z");
-    expect(report.items.map((item) => item.id).sort()).toEqual([...capabilityIds].sort());
+    expect(report.items.map((item) => item.id).sort()).toEqual(capabilityIds.filter((id) => id !== "wsl").sort());
+  });
+
+  it("reports WSL only on a Windows host, ok when a distro exists", async () => {
+    const withDistro = await detectCapabilities({ probe: probeFrom({}), now: fixed, platform: "win32",
+      wsl: async () => ({ installed: true, distros: [{ name: "Ubuntu" }] }) });
+    expect(withDistro.items.find((item) => item.id === "wsl")).toMatchObject({ status: "ok", detail: "Ubuntu" });
+    const empty = await detectCapabilities({ probe: probeFrom({}), now: fixed, platform: "win32",
+      wsl: async () => ({ installed: true, distros: [] }) });
+    expect(empty.items.find((item) => item.id === "wsl")).toMatchObject({ status: "missing", detail: "Nenhuma distro instalada." });
+    const linux = await detectCapabilities({ probe: probeFrom({}), now: fixed, platform: "linux" });
+    expect(linux.items.some((item) => item.id === "wsl")).toBe(false);
   });
 
   it("marks a present binary ok with its version", async () => {

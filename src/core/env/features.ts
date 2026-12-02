@@ -35,6 +35,7 @@ export const features = {
   "jev.scripts": { label: "Scripts do Jev", requires: ["python"], enhancedBy: ["ollama"] },
   "integrations.docker": { label: "Integrações em contêiner", requires: ["docker"] },
   "environment.setup": { label: "Configurar o ambiente automaticamente", requires: [] },
+  "projects.wsl": { label: "Projetos no WSL", requires: ["wsl"] },
 } as const satisfies Record<string, FeatureSpec>;
 
 export type FeatureId = keyof typeof features;
@@ -96,7 +97,9 @@ export interface FeatureEntry {
 
 /** Every feature with its requirements and current availability — what the Ambiente screen renders. */
 export function featureCatalog(report: CapabilityReport): FeatureEntry[] {
-  return (Object.keys(features) as FeatureId[]).map((id) => {
+  const known = new Set(report.items.map((item) => item.id));
+  // A feature bound to a capability this platform doesn't have at all (WSL off Windows) is not listed.
+  return (Object.keys(features) as FeatureId[]).filter((id) => features[id].requires.every((capability) => known.has(capability))).map((id) => {
     const spec: FeatureSpec = features[id];
     return { id, label: spec.label, requires: [...spec.requires], enhancedBy: [...(spec.enhancedBy ?? [])], hostScoped: spec.hostScoped === true, availability: featureAvailability(report, id) };
   });

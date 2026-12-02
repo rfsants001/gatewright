@@ -23,7 +23,8 @@ describe("recipes", () => {
 
   it("cover every capability on each desktop platform", () => {
     for (const platform of ["win32", "linux", "darwin"] as const)
-      for (const id of capabilityIds) expect(recipes.some((r) => r.target === id && r.platform === platform), `${id}@${platform}`).toBe(true);
+      for (const id of capabilityIds.filter((id) => id !== "wsl" || platform === "win32"))
+        expect(recipes.some((r) => r.target === id && r.platform === platform), `${id}@${platform}`).toBe(true);
   });
 
   it("never pipe a download to a shell without naming the official source", () => {
