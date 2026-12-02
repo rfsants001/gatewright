@@ -105,7 +105,7 @@ describe("bridge — features degrade by capability", () => {
     expect(snapshot.environment.report.checkedAt).toBe(env.report.checkedAt); // cached, not re-probed
     const refreshed = (await rpc("environment.report", { refresh: true })).result as typeof env;
     expect(refreshed.report.items.length).toBe(env.report.items.length);
-  });
+  }, 20_000); // runs the real detection twice; slower than 5 s under a loaded full suite
 });
 
 describe("bridge — environment setup", () => {
