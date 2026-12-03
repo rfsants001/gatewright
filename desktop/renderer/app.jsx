@@ -1339,7 +1339,9 @@ function App() {
           aria-current={projectSection === id ? "page" : undefined} onClick={() => setProjectSection(id)}>{label}</button>)}
       </nav>}
       {page === "project" ? projectSection === "map" && cwd
-        ? <CodeMapPage key={cwd} cwd={cwd} request={bridgeRequest} connect={() => setPage("settings")} />
+        ? <CodeMapPage key={cwd} cwd={cwd} request={bridgeRequest} connect={() => setPage("settings")}
+            graphify={(data.integrations?.mcp || []).some((server) => server.name === "graphify")
+              ? { version: (data.integrations?.packages || []).find((entry) => entry.id === "graphify")?.version } : null} />
         : projectSection === "memory" && cwd
         ? <MemoryPage key={cwd} cwd={cwd} request={bridgeRequest} agents={data.agents} />
         : projectSection === "pending" && cwd

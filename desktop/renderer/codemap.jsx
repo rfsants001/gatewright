@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState } from "react";
 import { FileCode2, List, Network, RefreshCw, Search } from "lucide-react";
 import { ContextHelp, HelpDrawer, helpErrorCode } from "./help.jsx";
 
-export function CodeMapPage({ cwd, request, connect }) {
+/** graphify: { version } when Graphify is installed in this project (managed server registered), else null. */
+export function CodeMapPage({ cwd, request, connect, graphify }) {
   const [map, setMap] = useState(null),
     [loading, setLoading] = useState(true),
     [error, setError] = useState("");
@@ -88,11 +89,19 @@ export function CodeMapPage({ cwd, request, connect }) {
         <section className="surface empty">
           <Network size={30} />
           <h2>Veja como o projeto se conecta</h2>
-          <p>
-            Instale o Graphify em Integrações e gere um mapa. A indexação de código é local e não usa um
-            modelo de IA.
-          </p>
-          <button onClick={connect}>Configurar Graphify</button>
+          {graphify ? <>
+            <p>
+              Graphify {graphify.version ?? ""} instalado neste projeto. Gere o mapa: a indexação de código é local
+              e não usa um modelo de IA.
+            </p>
+            <button className="primary" disabled={generating} onClick={generate}>{generating ? "Indexando…" : "Gerar mapa local"}</button>
+          </> : <>
+            <p>
+              Instale o Graphify em Integrações e gere um mapa. A indexação de código é local e não usa um
+              modelo de IA.
+            </p>
+            <button onClick={connect}>Configurar Graphify</button>
+          </>}
         </section>
       ) : (
         <>
