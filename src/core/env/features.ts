@@ -56,7 +56,7 @@ export const methodFeature: Record<string, FeatureId> = {
   "integration.operation.get": "integrations", "integration.operation.inspect": "integrations", "integration.operation.recover": "integrations",
   "customize.propose": "integrations", "customize.build": "integrations", "customize.apply": "integrations",
   "terminal.preview": "hooks.host", "terminal.apply": "hooks.host", "terminal.test": "hooks.host",
-  run: "task.host", cancel: "task.host",
+  run: "task.host", cancel: "task.host", "models.list": "task.host",
   "flow.start": "task.host", "flow.answer": "task.host", "flow.stop": "task.host", "flow.resume": "task.host",
   review: "review.diff", "review.decide": "review.diff",
   "projectMap.get": "map", "projectMap.refresh": "map", "projectMap.openFile": "map",

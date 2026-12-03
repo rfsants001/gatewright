@@ -183,7 +183,38 @@ function Project({ cwd, projectEnv, data, loading, recents, busy, open, choose, 
   </>;
 }
 
-function Execution({ options, engine, setEngine, agents, agent, setAgent, model, setModel, task, setTask, state, busy, running, canReview, reviewBlocked, onSetup, log, start, cancel, review, memoryPicker }) {
+const OTHER_MODEL = "__other__";
+
+/** Model dropdown filled by the selected tool/provider itself (models.list); "Outro…" keeps free typing. */
+function ModelPicker({ cwd, engine, model, setModel, request, disabled }) {
+  const [list, setList] = useState(null);
+  const [typing, setTyping] = useState(false);
+  useEffect(() => {
+    if (!engine) { setList(null); return; }
+    let live = true;
+    setList(null);
+    void request("models.list", { cwd, engine }).then((result) => { if (live) setList(result.ok ? result.data : { models: [], note: result.error }); });
+    return () => { live = false; };
+  }, [cwd, engine]);
+  const models = list?.models ?? [];
+  const known = !model || models.some(({ id }) => id === model);
+  const other = typing || !known;
+  return <label>Modelo
+    <select name="model" value={other ? OTHER_MODEL : model} disabled={disabled || !list} aria-busy={!list} onChange={(event) => {
+      if (event.target.value === OTHER_MODEL) { setTyping(true); return; }
+      setTyping(false);
+      setModel(event.target.value);
+    }}>
+      <option value="">{list ? "Padrão da ferramenta" : "Carregando modelos…"}</option>
+      {models.map(({ id, label, isDefault }) => <option key={id} value={id}>{label}{isDefault ? " (padrão)" : ""}</option>)}
+      <option value={OTHER_MODEL}>Outro…</option>
+    </select>
+    {other && <input name="model-id" value={model} onChange={(event) => setModel(event.target.value)} placeholder="ID do modelo" aria-label="ID do modelo" disabled={disabled} autoFocus={typing} />}
+    {list?.note && <small>{list.note}</small>}
+  </label>;
+}
+
+function Execution({ options, engine, setEngine, agents, agent, setAgent, model, setModel, task, setTask, state, busy, running, canReview, reviewBlocked, onSetup, log, start, cancel, review, memoryPicker, modelPicker }) {
   const transcript = useRef(null);
   useEffect(() => {
     const panel = transcript.current;
@@ -199,7 +230,7 @@ function Execution({ options, engine, setEngine, agents, agent, setAgent, model,
           {!options.length && <option value="">Nenhum disponível</option>}
           {options.map(({ id, name }) => <option value={id} key={id}>{name}</option>)}
         </select></label>
-        <label>Modelo<input value={model} onChange={(event) => setModel(event.target.value)} placeholder="Usar padrão" disabled={busy} /></label></div>
+        {modelPicker}</div>
         {!!agents.length && <label>Agente<select value={agent} onChange={(event) => setAgent(event.target.value)} disabled={busy}>
           <option value="">Sem agente</option>{agents.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
         </select></label>}
@@ -1352,9 +1383,10 @@ function App() {
         : !cwd ? <Empty title="Abra um projeto" action={<button className="primary" onClick={choose}>Abrir pasta…</button>}>
           Escolha a pasta do repositório para continuar.
         </Empty> : page === "execution" ? <><Execution {...{
-          options, engine: selectedEngine, setEngine, agents: data.agents, agent: agentId, setAgent: (id) => { setAgentId(id); setMemories([]); }, model, setModel, task, setTask, state, busy, running: state === "RUNNING",
+          options, engine: selectedEngine, setEngine: (value) => { setEngine(value); setModel(""); }, agents: data.agents, agent: agentId, setAgent: (id) => { setAgentId(id); setMemories([]); }, model, setModel, task, setTask, state, busy, running: state === "RUNNING",
           canReview: !!runId && !busy, reviewBlocked: unavailableReason(data.environment, "review.diff"), onSetup: (select) => setSetup({ select }), log, start, cancel, review: () => review(),
           memoryPicker: <MemoryPicker key={cwd} cwd={cwd} request={bridgeRequest} agentId={agentId} selected={memories} onChange={setMemories} disabled={busy} />,
+          modelPicker: <ModelPicker key={`${cwd}:${selectedEngine}`} cwd={cwd} engine={selectedEngine} model={model} setModel={setModel} request={bridgeRequest} disabled={busy} />,
         }} /><TaskHistory key={cwd} cwd={cwd} request={bridgeRequest} version={pendingVersion} openTask={openHistoryTask} /></> : page === "usage" ? <Usage key={cwd} cwd={cwd} request={bridgeRequest} openTask={openHistoryTask} usage={data.usage} heading={<PageHeading title="Custos do projeto">Veja os valores e tokens registrados pelo Gatewright.</PageHeading>} /> : page === "agents" ? <AgentsPage cwd={cwd} cwdRef={cwdRef} catalog={data.skillDetails} agents={data.agents} preview={previewAgent}
           save={(agent) => saveLibrary("agent.save", "agent", agent, "Agente salvo no projeto.")}
           useAgent={(id) => { setAgentId(id); setPage("execution"); }} openSkills={() => setPage("skills")}

@@ -365,7 +365,11 @@ try {
   }
   await app.click("Tarefas", ".app-nav button");
   await input(".form-grid select", "codex");
-  await input(".form-grid input", "codex-fixture-model");
+  // The model list comes from the tool; the fixture model is typed through "Outro…".
+  await app.waitFor("document.querySelector('select[name=model]') && !document.querySelector('select[name=model]').disabled");
+  await input("select[name=model]", "__other__");
+  await app.waitFor("document.querySelector('input[name=model-id]') !== null");
+  await input("input[name=model-id]", "codex-fixture-model");
   await input(".form-panel > label textarea", "Implementar e verificar a mudança do Codex.");
   await app.click("Executar tarefa");
   await app.waitFor("document.querySelector('.execution-log').textContent.includes('Concluída')");

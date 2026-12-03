@@ -47,6 +47,7 @@ import { detectCapabilities, type CapabilityReport } from "../core/env/capabilit
 import { availabilityMap, featureCatalog } from "../core/env/features.js";
 import { errorReply, translateGitError } from "../core/env/unavailable.js";
 import { createSetupController } from "./environment-setup.js";
+import { listModels } from "../app/models.js";
 
 const requestSchema = z.object({ id: z.number(), method: z.string(), params: z.unknown().optional() });
 const projectPath = z.object({ cwd: z.string().min(1) });
@@ -80,6 +81,7 @@ export async function serveDesktop(): Promise<void> {
     const report = await capabilities;
     return { report, features: availabilityMap(report), catalog: featureCatalog(report), operations: setup.list().slice(0, 5) };
   }
+  const modelCache = new Map<string, { at: number; list: Awaited<ReturnType<typeof listModels>> }>();
   const setup = createSetupController({ send, onFinished: () => { capabilities = undefined; } });
   // Probe once at startup, in the background, so the first snapshot doesn't wait for it.
   capabilities = detectCapabilities();
@@ -361,6 +363,16 @@ export async function serveDesktop(): Promise<void> {
         operations: listOperations(cwd),
         environment: await environment(),
         };
+      }
+      case "models.list": {
+        // Read from the tool/provider itself; cached briefly so switching back and forth is instant.
+        const { engine, refresh } = projectPath.extend({ engine: z.string().min(1).max(200), refresh: z.boolean().optional() }).parse(params);
+        const key = `${cwd}\0${engine}`, cached = modelCache.get(key);
+        if (!refresh && cached && Date.now() - cached.at < 10 * 60_000) return cached.list;
+        const list = await listModels(cwd, engine);
+        if (modelCache.size > 50) modelCache.clear();
+        modelCache.set(key, { at: Date.now(), list });
+        return list;
       }
       case "usage.get": {
         const { days } = projectPath.extend({ days: z.union([z.literal(7), z.literal(30)]).optional() }).parse(params);
