@@ -93,3 +93,17 @@ describe.skipIf(process.platform !== "linux" || !existsSync(join(repo, "dist", "
     expect(() => installScript({ appRoot: app, version: "1; rm -rf /" })).toThrow();
   });
 });
+
+describe("runtime build version", () => {
+  it("tells apart builds that share the package version", async () => {
+    const { runtimeBuildVersion } = await import("./wsl-runtime.js");
+    const a = runtimeBuildVersion("0.1.0", Buffer.from("build A")), b = runtimeBuildVersion("0.1.0", Buffer.from("build B"));
+    expect(a).toMatch(/^0\.1\.0\+[0-9a-f]{12}$/);
+    expect(a).not.toBe(b);
+    expect(runtimeBuildVersion("0.1.0", Buffer.from("build A"))).toBe(a);
+    expect(runtimeBuildVersion("0.1.0")).toBe("0.1.0");
+    // A distro installed from an older preview ("0.1.0") now shows as outdated.
+    expect(runtimeStatus("0.1.0\n", a)).toEqual({ status: "outdated", version: "0.1.0" });
+    expect(() => installScript({ appRoot: "C:\\x", version: a })).not.toThrow();
+  });
+});

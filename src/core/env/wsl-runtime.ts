@@ -4,6 +4,7 @@
 // stable launcher. No Node is needed in the distro. Everything here builds commands;
 // the desktop main process runs them through wsl.exe.
 
+import { createHash } from "node:crypto";
 import { wslExecArgs } from "./wsl.js";
 
 export const RUNTIME_DIR = "$HOME/.gatewright/runtime";
@@ -81,6 +82,16 @@ export function installScript(source: RuntimeSource): string {
 export const statusScript = `cat "${RUNTIME_DIR}/current/VERSION" 2>/dev/null || true`;
 
 export type RuntimeStatus = { status: "ok" | "missing" | "outdated"; version?: string };
+
+/**
+ * Version a distro's runtime must match. The package version alone ("0.1.0") is the same
+ * for every preview build, so a distro installed from an older build looked current and
+ * kept running old code. The fingerprint of the packed archive tells builds apart.
+ */
+export function runtimeBuildVersion(base: string, archive?: Uint8Array): string {
+  if (!archive) return base;
+  return `${base}+${createHash("sha256").update(archive).digest("hex").slice(0, 12)}`;
+}
 
 export function runtimeStatus(installed: string, expected: string): RuntimeStatus {
   const version = installed.trim();

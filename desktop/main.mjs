@@ -1,6 +1,6 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, shell } from "electron";
 import { spawn } from "node:child_process";
-import { existsSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { resolve } from "node:path";
@@ -8,7 +8,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { openTerminal } from "./terminal-launch.mjs";
 import { createEnvironments } from "./environments.mjs";
 import { decodeWslOutput, distroOf, fromUnc, listDistros, toUnc, wslEnv, wslExecArgs } from "../core/env/wsl.js";
-import { bridgeArgs, installScript, runtimeStatus, statusScript } from "../core/env/wsl-runtime.js";
+import { bridgeArgs, installScript, runtimeBuildVersion, runtimeStatus, statusScript } from "../core/env/wsl-runtime.js";
 import { VERSION } from "../core/version.js";
 
 // In dev (not packaged): launched by `gate desktop` → process.argv = [node, gate, initialProject?]
@@ -159,13 +159,18 @@ ipcMain.handle("gate:copy-command", async (event, askId) => {
 });
 // ── Environments (local + WSL distros) ───────────────────────────────────────
 // Version of the runtime a distro must have; dev builds change it on every rebuild.
+const embeddedNode = app.isPackaged ? join(process.resourcesPath, "wsl-runtime", "node") : undefined;
+const embeddedArchive = app.isPackaged ? join(process.resourcesPath, "wsl-runtime", "app.tar.gz") : undefined;
+let packagedRuntimeVersion;
 function runtimeVersion() {
-  if (app.isPackaged) return VERSION;
+  if (app.isPackaged) {
+    // Same "0.1.0" for every build; the archive fingerprint tells them apart (computed once).
+    packagedRuntimeVersion ??= runtimeBuildVersion(VERSION, embeddedArchive && existsSync(embeddedArchive) ? readFileSync(embeddedArchive) : undefined);
+    return packagedRuntimeVersion;
+  }
   try { return `${VERSION}-dev.${Math.floor(statSync(fileURLToPath(new URL("../cli/gate.js", import.meta.url))).mtimeMs)}`; }
   catch { return `${VERSION}-dev`; }
 }
-const embeddedNode = app.isPackaged ? join(process.resourcesPath, "wsl-runtime", "node") : undefined;
-const embeddedArchive = app.isPackaged ? join(process.resourcesPath, "wsl-runtime", "app.tar.gz") : undefined;
 
 function runWsl(distro, script, onLine) {
   return new Promise((done) => {

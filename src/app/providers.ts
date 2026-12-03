@@ -38,7 +38,8 @@ export function saveProvider(cwd: string, provider: Provider): void {
 export async function complete(provider: Provider, prompt: string, signal: AbortSignal, systemPrompt?: string): Promise<{ text: string; usage?: EngineEvent["usage"] }> {
   const key = provider.keyEnv ? process.env[provider.keyEnv] : undefined;
   if (provider.keyEnv && !key) throw new Error(`Defina a variável ${provider.keyEnv} no ambiente do Gatewright.`);
-  const response = await fetch(`${provider.endpoint.replace(/\/+$/, "")}/chat/completions`, {
+  const endpoint = `${provider.endpoint.replace(/\/+$/, "")}/chat/completions`;
+  const response = await fetch(endpoint, {
     method: "POST",
     redirect: "error",
     signal,
@@ -47,6 +48,14 @@ export async function complete(provider: Provider, prompt: string, signal: Abort
       model: provider.model,
       messages: [...(systemPrompt ? [{ role: "system", content: systemPrompt }] : []), { role: "user", content: prompt }],
     }),
+  }).catch((error: unknown) => {
+    // Node only says "fetch failed"; name the provider and the real cause (refused, DNS, TLS…).
+    if (signal.aborted) throw error;
+    const cause = (error as { cause?: { code?: string; message?: string } }).cause;
+    const reason = cause?.code === "ECONNREFUSED" ? "nada está ouvindo nesse endereço (o serviço está rodando?)"
+      : cause?.code === "ENOTFOUND" ? "o endereço não foi encontrado (DNS)"
+      : cause?.message ?? (error instanceof Error ? error.message : String(error));
+    throw new Error(`Não consegui falar com o provedor "${provider.id}" em ${provider.endpoint}: ${reason}.`);
   });
   if (!response.ok) throw new Error(`O provedor respondeu HTTP ${response.status}. Confira o endpoint, o modelo e a credencial.`);
   const body = await response.json() as {
