@@ -36,7 +36,9 @@ export const defaultSpawn: SpawnFn = (cmd, cwd) =>
   // PATH is enriched so the host CLI (claude/gemini/opencode) resolves even when
   // the GUI inherited a minimal PATH without fnm/nvm/npm-global shims. Otherwise
   // the run fails with `spawn <cli> ENOENT`.
-  nodeSpawn(cmd.bin, cmd.args, { cwd, env: { ...process.env, PATH: commandPath(), ...cmd.env }, stdio: ["ignore", "pipe", "pipe"] });
+  // GATEWRIGHT_HEADLESS marks the host process as an automated Gatewright run, so personal
+  // session hooks (greetings, reminders) can stay quiet instead of leaking into the task.
+  nodeSpawn(cmd.bin, cmd.args, { cwd, env: { ...process.env, PATH: commandPath(), GATEWRIGHT_HEADLESS: "1", ...cmd.env }, stdio: ["ignore", "pipe", "pipe"] });
 
 export interface RunResult {
   exitCode: number | null;

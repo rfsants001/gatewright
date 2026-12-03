@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 // loaded full suite that alone can pass vitest's 5 s default.
 vi.setConfig({ testTimeout: 20_000 });
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { openRunJournal } from "../core/engine/run-journal.js";
@@ -129,5 +129,27 @@ describe("bridge — projects in other environments", () => {
     const listed = (await rpc("projects.register", { path: "\\\\wsl.localhost\\Ubuntu\\home\\rafa\\app", name: "app", env: "wsl:Ubuntu", location: "/home/rafa/app" })).result as { path: string; env: string; location: string }[];
     expect(listed).toEqual([expect.objectContaining({ path: "\\\\wsl.localhost\\Ubuntu\\home\\rafa\\app", env: "wsl:Ubuntu", location: "/home/rafa/app" })]);
     expect((await rpc("projects.register", { path: "x", name: "x", env: "local", location: "/x" })).error).toBeDefined();
+  });
+});
+
+describe("bridge — review with large or binary new files", () => {
+  it("lists them instead of refusing the whole review, and still binds the revision to them", async () => {
+    const cwd = gitRepo(); // has a small untracked a.txt
+    writeFileSync(join(cwd, "graph.json"), "x".repeat(700 * 1024));
+    writeFileSync(join(cwd, "image.bin"), Buffer.from([0, 1, 2, 3]));
+    symlinkSync("a.txt", join(cwd, "link-to-a"));
+    const runId = seedRun(cwd);
+    const rpc = startBridge(isolatedEnv());
+    await rpc("open", { cwd });
+    const first = await rpc("review", { cwd, runId });
+    expect(first.error).toBeUndefined();
+    const { diff, revision } = first.result as { diff: string; revision: string };
+    expect(diff).toContain("Novo arquivo: a.txt\nx");
+    expect(diff).toMatch(/Novo arquivo: graph\.json \(700 KB, grande demais para exibir/);
+    expect(diff).toMatch(/Novo arquivo: image\.bin \(1 KB, binário/);
+    expect(diff).toContain("Novo link: link-to-a → a.txt");
+    writeFileSync(join(cwd, "graph.json"), "y".repeat(700 * 1024)); // same size, other content
+    const second = (await rpc("review", { cwd, runId })).result as { revision: string };
+    expect(second.revision).not.toBe(revision);
   });
 });

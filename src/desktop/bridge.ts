@@ -2,7 +2,7 @@ import { createInterface } from "node:readline";
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { basename, join } from "node:path";
-import { lstatSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { lstatSync, readFileSync, readlinkSync, realpathSync, statSync } from "node:fs";
 import { z } from "zod";
 import { ProjectRegistry } from "../core/project/registry.js";
 import { defaultEngineRegistry } from "../core/engine/default-registry.js";
@@ -102,16 +102,27 @@ export async function serveDesktop(): Promise<void> {
     };
     const status = git(["status", "--short", "--untracked-files=all"]);
     const untracked = git(["ls-files", "--others", "--exclude-standard", "-z"]).split("\0").filter((name) => name && !name.startsWith(".gatewright/"));
-    let bytes = 0;
+    // New files are shown in full while they fit; anything large, binary or a link is
+    // listed by name and size instead of blocking the whole review. Each one is still
+    // fingerprinted, so changing it after review requires a fresh review.
+    let shown = 0;
     const newFiles = untracked.map((name) => {
       const file = join(cwd, name);
       const info = lstatSync(file);
-      bytes += info.size;
-      if (!info.isFile() || info.size > 512 * 1024 || bytes > 4 * 1024 * 1024) {
-        throw new Error("Adicione arquivos grandes ou links novos ao índice Git para revisar.");
+      if (info.isSymbolicLink()) {
+        const target = readlinkSync(file);
+        return { text: `Novo link: ${name} → ${target}`, hash: createHash("sha256").update(`link:${target}`).digest("hex") };
       }
-      const content = readFileSync(file);
-      return { text: `Novo arquivo: ${name}\n${content.toString("utf8")}`, hash: createHash("sha256").update(content).digest("hex") };
+      if (!info.isFile()) return { text: `Novo item: ${name} (não é um arquivo comum)`, hash: createHash("sha256").update(`other:${info.mode}`).digest("hex") };
+      const content = info.size <= 64 * 1024 * 1024 ? readFileSync(file) : undefined;
+      const hash = content ? createHash("sha256").update(content).digest("hex") : createHash("sha256").update(`${info.size}:${info.mtimeMs}`).digest("hex");
+      const size = info.size >= 1024 * 1024 ? `${(info.size / 1024 / 1024).toFixed(1)} MB` : `${Math.ceil(info.size / 1024)} KB`;
+      const omitted = (why: string) => ({ text: `Novo arquivo: ${name} (${size}, ${why}; abra no editor para conferir)`, hash });
+      if (!content || info.size > 512 * 1024) return omitted("grande demais para exibir");
+      if (content.includes(0)) return omitted("binário");
+      if (shown + info.size > 4 * 1024 * 1024) return omitted("fora do limite de exibição desta revisão");
+      shown += info.size;
+      return { text: `Novo arquivo: ${name}\n${content.toString("utf8")}`, hash };
     });
     const diff = [git(["diff", "--binary", "--no-ext-diff", "--no-textconv", "HEAD", "--"]), ...newFiles.map((file) => file.text)].filter(Boolean).join("\n\n");
     const head = git(["rev-parse", "HEAD"]).trim();

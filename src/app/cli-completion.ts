@@ -41,7 +41,7 @@ const defaultRunner: CliRunner = (bin, args, signal) =>
   new Promise((resolve, reject) => {
     const child = spawn(bin, args, {
       stdio: ["ignore", "pipe", "ignore"],
-      env: { ...process.env, PATH: commandPath() },
+      env: { ...process.env, PATH: commandPath(), GATEWRIGHT_HEADLESS: "1" },
       signal,
     });
     let out = "";
