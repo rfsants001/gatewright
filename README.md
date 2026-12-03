@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/gatewright-desktop-banner.svg" alt="Gatewright Desktop. Connect tools, compose agents, and review work in one project." width="100%">
+  <img src="https://raw.githubusercontent.com/rfsants001/gatewright/c21bf09825fa5e8c07f11babc7e285f5d937a011/docs/gatewright-desktop-banner.svg" alt="Gatewright Desktop. Connect tools, compose agents, and review work in one project." width="100%">
 </p>
 
 <p align="center">
@@ -41,49 +41,49 @@ Captured from Electron on **2 December 2026**. The desktop uses a black and ambe
 
 Open a repository, switch between recent projects, and review the MCP and hook configuration for each terminal host. The animated ASCII G can be paused and follows the system's reduced-motion preference. The seven-day chart shows recorded costs in segmented bars. The Pending tab brings together reviews, interrupted flows, and failed integration operations, with actions that open the corresponding review or diagnostic.
 
-![Amber project overview with an ASCII G, terminal host status, and a seven-day cost chart](docs/screenshots/gatewright-project.webp)
+![Amber project overview with an ASCII G, terminal host status, and a seven-day cost chart](https://raw.githubusercontent.com/rfsants001/gatewright/c21bf09825fa5e8c07f11babc7e285f5d937a011/docs/screenshots/gatewright-project.webp)
 
 #### Pending work
 
 Reviews, recovered flows and interrupted installation operations are derived from project journals. Opening an action revalidates its revision before presenting the corresponding review or diagnostic.
 
-![Electron Pending view with a version-bound review and an installation diagnostic](docs/screenshots/gatewright-pending.webp)
+![Electron Pending view with a version-bound review and an installation diagnostic](https://raw.githubusercontent.com/rfsants001/gatewright/c21bf09825fa5e8c07f11babc7e285f5d937a011/docs/screenshots/gatewright-pending.webp)
 
 #### Memory
 
 Store decisions, preferences and lessons with explicit scope, recipients and versions. Personal records stay hidden until you opt in. Select memories in Tasks: the exact content is frozen with the agent instructions at run start, so later edits or deletion leave the original history intact. The combined context limit is 20 KB in UTF-8.
 
-![Current Memory page with a versioned project decision and explicit personal-memory opt-in](docs/screenshots/gatewright-memory.webp)
+![Current Memory page with a versioned project decision and explicit personal-memory opt-in](https://raw.githubusercontent.com/rfsants001/gatewright/c21bf09825fa5e8c07f11babc7e285f5d937a011/docs/screenshots/gatewright-memory.webp)
 
 #### Project map
 
 Read or generate a local Graphify code map, search symbols and inspect relations in map or list view. Follow a node to its file and Git diff. Invalid refreshes preserve the last valid artifact; canonical path checks keep file access within the project.
 
-![Current Graphify map showing symbols, relations and changed-file inspection](docs/screenshots/gatewright-map.webp)
+![Current Graphify map showing symbols, relations and changed-file inspection](https://raw.githubusercontent.com/rfsants001/gatewright/c21bf09825fa5e8c07f11babc7e285f5d937a011/docs/screenshots/gatewright-map.webp)
 
 #### Tasks
 
 Choose a terminal tool or provider and, optionally, a saved agent. Run a task directly or start a guided SDD flow with a supported terminal host. Select memory versions, follow the log and open the diff when the task finishes. Task history preserves the original instructions, context and output even when no cost was recorded.
 
-![Current Tasks screen showing a completed Codex run, tool output, MCP readiness and persistent task history](docs/screenshots/gatewright-tasks.webp)
+![Current Tasks screen showing a completed Codex run, tool output, MCP readiness and persistent task history](https://raw.githubusercontent.com/rfsants001/gatewright/c21bf09825fa5e8c07f11babc7e285f5d937a011/docs/screenshots/gatewright-tasks.webp)
 
 #### Diff review
 
 Open the diff after a task and inspect additions, deletions and affected files before recording your decision. Approval is bound to the current diff, HEAD and journal revision; changed work requires a fresh review.
 
-![Current diff review dialog with Codex changes and explicit approval actions](docs/screenshots/gatewright-review.webp)
+![Current diff review dialog with Codex changes and explicit approval actions](https://raw.githubusercontent.com/rfsants001/gatewright/c21bf09825fa5e8c07f11babc7e285f5d937a011/docs/screenshots/gatewright-review.webp)
 
 #### Guided SDD flow
 
 Move from planning to implementation with explicit human decisions. The Flow presents questions and review evidence in the app, preserves the initial context and recovers interrupted work without starting it automatically.
 
-![Current guided Flow dialog waiting for a human decision on a Codex step](docs/screenshots/gatewright-flow.webp)
+![Current guided Flow dialog waiting for a human decision on a Codex step](https://raw.githubusercontent.com/rfsants001/gatewright/c21bf09825fa5e8c07f11babc7e285f5d937a011/docs/screenshots/gatewright-flow.webp)
 
 #### Costs
 
 Compare costs over a shared 7/30-day period by day, model, agent, provider, task or integration. Select a group to filter runs and inspect their original context. Reported, estimated, missing and partial values keep their provenance. Integration attribution splits enabled context equally; it does not claim a SaaS invoice or observed tool-level billing.
 
-![Current Costs screen with one analysis period, daily/model charts, attribution groups and task investigation](docs/screenshots/gatewright-costs.webp)
+![Current Costs screen with one analysis period, daily/model charts, attribution groups and task investigation](https://raw.githubusercontent.com/rfsants001/gatewright/c21bf09825fa5e8c07f11babc7e285f5d937a011/docs/screenshots/gatewright-costs.webp)
 
 #### Integrations
 
@@ -91,31 +91,31 @@ Set up a model provider or describe an integration in plain language. Review the
 
 Connected terminal clients can inspect and recover operations through `integration_operation` and share versioned context through `memory_list`, `memory_upsert`, `memory_delete` and `memory_resolve`. They can also request integration proposals through `integrate_tool` and apply a reviewed proposal using its revision. The `set_module_enabled` tool enables or disables a registered module. See [integration tools](#integration-tools) for the request format.
 
-![Integrations screen showing provider setup, AI proposals, terminal configuration, and MCP connection checks](docs/screenshots/gatewright-integrations.webp)
+![Integrations screen showing provider setup, AI proposals, terminal configuration, and MCP connection checks](https://raw.githubusercontent.com/rfsants001/gatewright/c21bf09825fa5e8c07f11babc7e285f5d937a011/docs/screenshots/gatewright-integrations.webp)
 
 #### Terminal connections
 
 Review and apply the project connection for Claude Code, Codex, Gemini CLI or OpenCode. For Codex, **Verificar hooks** checks native hook trust before a task can start. Installing configuration and trusting it are separate steps: review the project and hooks in the native CLI first. [Codex setup and validation limits](docs/desktop-product-evolution/CODEX-PARITY.md).
 
-![Current terminal diagnostics with the Codex hook-verification action and readiness message](docs/screenshots/gatewright-connections.webp)
+![Current terminal diagnostics with the Codex hook-verification action and readiness message](https://raw.githubusercontent.com/rfsants001/gatewright/c21bf09825fa5e8c07f11babc7e285f5d937a011/docs/screenshots/gatewright-connections.webp)
 
 #### Agents
 
 Give an agent a name and objective, then select skills in the order it should follow them. Preview the combined instructions, save the profile, and select it in Tasks or access it through an MCP prompt.
 
-![Current Agents page with the saved API reviewer and ordered skill composition](docs/screenshots/gatewright-agents.webp)
+![Current Agents page with the saved API reviewer and ordered skill composition](https://raw.githubusercontent.com/rfsants001/gatewright/c21bf09825fa5e8c07f11babc7e285f5d937a011/docs/screenshots/gatewright-agents.webp)
 
 #### Skills
 
 Write a reusable playbook in Markdown and describe when to use it. Gatewright saves it as a project-local `SKILL.md` that you can use in the agent composer or expose as an MCP prompt. The catalog supports search, category/source filters, full instructions and dependent-agent links.
 
-![Current searchable Skills catalog with origin and agent dependencies](docs/screenshots/gatewright-skills.webp)
+![Current searchable Skills catalog with origin and agent dependencies](https://raw.githubusercontent.com/rfsants001/gatewright/c21bf09825fa5e8c07f11babc7e285f5d937a011/docs/screenshots/gatewright-skills.webp)
 
 #### Compact windows
 
 The desktop adapts its navigation, panels, forms and dialogs to compact windows. Tables and the code map keep their own scrolling area. The minimum window size is 600 × 480; the layout is also checked at a 360 px effective viewport for display scaling.
 
-![Compact desktop window with wrapped navigation and task panels stacked vertically](docs/screenshots/gatewright-responsive.webp)
+![Compact desktop window with wrapped navigation and task panels stacked vertically](https://raw.githubusercontent.com/rfsants001/gatewright/c21bf09825fa5e8c07f11babc7e285f5d937a011/docs/screenshots/gatewright-responsive.webp)
 
 
 ## The problem
