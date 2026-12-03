@@ -542,29 +542,31 @@ function IntegrationsPage({ cwd, cwdRef: cwdRefProp, data, operations, opsRef, s
     </li>;
   }
 
-  function renderHealthItem(name, result, type, ready) {
+  // id: what integration.test receives and what `health` is keyed by; label: what the screen shows.
+  function renderHealthItem(id, label, result, type, ready) {
     const tone = result?.pending ? "progress" : !result ? "neutral"
       : result.verification === "passed" ? "success"
       : result.verification === "failed" ? "error"
       : result.verification === "checking" ? "progress"
       : !result.configured ? "neutral" : "neutral";
-    const label = verificationLabel(result);
+    const status = verificationLabel(result);
     const latencyText = result?.latencyMs != null ? `Latência · ${result.latencyMs} ms` : null;
     const attemptText = result?.lastAttemptAt ? `Última tentativa · ${new Date(result.lastAttemptAt).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}` : null;
     const isTesting = result?.pending;
-    return <div key={name} className="health-item">
+    return <div key={id} className="health-item">
       <div className="health-row">
-        <strong>{name}</strong>
-        <Status tone={tone}>{label}</Status>
+        <strong>{label}</strong>
+        <Status tone={tone}>{status}</Status>
       </div>
       {(attemptText || latencyText) && <div className="health-facts">
         {attemptText && <span>{attemptText}</span>}
         {latencyText && <span>{latencyText}</span>}
         {result?.verification === "unknown" && <span className="health-stale">Revisão vencida</span>}
       </div>}
+      {ready === false && id === "graphify" && <p className="health-facts">Gere o mapa na aba Mapa: o servidor do Graphify serve o graphify-out/graph.json e só fica ativo depois dele.</p>}
       {ready !== false && <div style={{ marginTop: 8 }}>
         <button type="button" aria-busy={isTesting ? "true" : "false"}
-          onClick={() => testOne(name)} disabled={isTesting}>
+          onClick={() => testOne(id)} disabled={isTesting}>
           <RefreshCw size={13} aria-hidden="true" />{isTesting ? "Verificando…" : "Verificar agora"}
         </button>
       </div>}
@@ -672,17 +674,17 @@ function IntegrationsPage({ cwd, cwdRef: cwdRefProp, data, operations, opsRef, s
       </header>
       <div className="health-list">
         {/* Gatewright MCP */}
-        {renderHealthItem("MCP do Gatewright", health["gatewright"], "stdio", true)}
+        {renderHealthItem("gatewright", "MCP do Gatewright", health["gatewright"], "stdio", true)}
         {/* Managed MCPs */}
         {mcp.map(({ name, ready, type }) =>
-          renderHealthItem(name, health[name], type, ready)
+          renderHealthItem(name, name, health[name], type, ready)
         )}
-        {/* Packages */}
-        {packages.map(({ id }) =>
-          renderHealthItem(id, health[id], null, true)
+        {/* Packages that aren't already listed as their own MCP server (Graphify is both). */}
+        {packages.filter(({ id }) => !mcp.some((server) => server.name === id)).map(({ id }) =>
+          renderHealthItem(id, id, health[id], null, true)
         )}
-        {/* Jev */}
-        {jev && renderHealthItem("Jev", health["jev"], null, true)}
+        {/* Jev is an advisor module, not an MCP: there is no connection to check. */}
+        {jev && renderHealthItem("jev", "Jev", health["jev"], null, false)}
       </div>
     </section>;
   }
