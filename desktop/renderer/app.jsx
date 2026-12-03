@@ -11,6 +11,7 @@ import { TaskHistory } from "./history.jsx";
 import { CodeMapPage } from "./codemap.jsx";
 import { MemoryPage, MemoryPicker } from "./memory.jsx";
 import { ContextHelp, helpErrorCode, HelpDrawer as IntegHelpDrawer } from "./help.jsx";
+import { GateSculpture } from "./gate-sculpture.jsx";
 import { CostTimeline, Usage } from "./usage.jsx";
 import { EnvironmentPanel, unavailableReason } from "./environment.jsx";
 import { SetupDialog } from "./setup.jsx";
@@ -133,30 +134,33 @@ function Project({ cwd, projectEnv, data, loading, recents, busy, open, choose, 
   const otherProjects = recents.filter((item) => (item.location ?? item.path) !== cwd || (item.env ?? "local") !== projectEnv);
   const detected = data.hosts.filter((host) => host.installed).length;
   return <>
-    {cwd ? <PageHeading title={leaf(cwd)} actions={
-      <button className="primary" onClick={() => navigate("execution")}><Plus size={15} aria-hidden="true" />Nova tarefa</button>
-    }>
-      <span className="project-path" title={cwd}>{projectEnv && projectEnv !== "local" && <span className="tag env-tag">{envLabel(projectEnv)}</span>} {cwd}</span>
-    </PageHeading> : <Empty title="Abra um projeto para começar" action={
+    {cwd ? <section className="surface project-hero">
+      <div className="project-hero-copy">
+        <h1>{leaf(cwd)}</h1>
+        <p className="project-path" title={cwd}>{projectEnv && projectEnv !== "local" && <span className="tag env-tag">{envLabel(projectEnv)}</span>} {cwd}</p>
+        <button className="primary" onClick={() => navigate("execution")}><Plus size={17} aria-hidden="true" />Nova tarefa</button>
+      </div>
+      <GateSculpture />
+    </section> : <Empty title="Abra um projeto para começar" action={
       <button className="primary" onClick={choose}><FolderOpen size={15} aria-hidden="true" />Abrir pasta…</button>
     }>
       Escolha a pasta do repositório que você quer usar.
     </Empty>}
     {cwd && <div className="dashboard-grid">
-      <section className="surface table-panel">
+      <section className="surface table-panel project-hosts">
         <header className="panel-heading">
           <div><h2>Integrações com o terminal</h2><p>Confira o suporte a MCP e hooks antes de configurar.</p></div>
           {data.hosts.length > 0 && <span className="tag">{detected} de {data.hosts.length} detectados</span>}
         </header>
         {loading && !data.hosts.length && <p className="table-empty" role="status">Procurando ferramentas do terminal…</p>}
-        {!!data.hosts.length && <div className="table-wrap" tabIndex={0} role="region" aria-label="Configurações e projetos"><table className="host-table">
+        {!!data.hosts.length && <div className="table-wrap" tabIndex={0} role="region" aria-label="Integrações com o terminal"><table className="host-table">
           <thead><tr><th scope="col">Ferramenta</th><th scope="col">Instalação</th><th scope="col">Recursos suportados</th><th scope="col"><span className="sr-only">Ações</span></th></tr></thead>
           <tbody>{data.hosts.map((host) => <tr key={host.id}>
             <th scope="row">
               <div className="host-name"><Terminal size={15} aria-hidden="true" /><div><strong>{host.name}</strong>
                 {host.version && <small title={host.version}>{host.version}</small>}</div></div>
             </th>
-            <td><Status>{host.installed ? "Detectado" : "Não instalado"}</Status></td>
+            <td><Status tone={host.installed ? "success" : "neutral"}>{host.installed ? "Detectado" : "Não instalado"}</Status></td>
             <td>{host.hooks ? "MCP + hooks" : "MCP"}</td>
             <td><button className="table-action" aria-label={`Revisar conexão de ${host.name}`} onClick={() => connect(host)}>
               Revisar <ChevronRight size={14} aria-hidden="true" />
@@ -165,7 +169,7 @@ function Project({ cwd, projectEnv, data, loading, recents, busy, open, choose, 
         </table></div>}
       </section>
       <CostTimeline dailyUsage={data.usage?.byDay} compact controls={
-        <button className="icon-button" aria-label="Ver custos do projeto" title="Ver custos do projeto" onClick={() => navigate("usage")}><ArrowRight size={16} /></button>
+        <button className="project-cost-link" aria-label="Ver custos do projeto" onClick={() => navigate("usage")}>Ver custos <ArrowRight size={14} aria-hidden="true" /></button>
       } />
     </div>}
     {!!otherProjects.length && <section className="section surface table-panel">
@@ -1344,7 +1348,9 @@ function App() {
   }
   const footerNotice = page === "execution" ? execNotice ?? notice : notice;
 
-  return <div className="app-shell">
+  const projectHome = page === "project" && (!cwd || projectSection === "overview");
+
+  return <div className={projectHome ? "app-shell project-home" : "app-shell"}>
     <header className="app-header">
       <div className="header-inner">
         <Brand />

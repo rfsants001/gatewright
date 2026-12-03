@@ -1,108 +1,108 @@
 {
-  "capturedOn": "2026-11-22",
+  "capturedOn": "2026-12-02",
   "data": "Disposable fixtures; no authenticated provider billing",
   "screens": [
     {
       "banner": "gatewright-project.webp",
       "capture": "evolution/project.png",
-      "captureSha256": "c9d299e64b2d755ce8f9ddeda3c5fbe2f1c71ecb396e354bfb79dc7726818695",
-      "bannerSha256": "67c70e85d44c531865928fc80bcf68f2c2a65687d3d55f2cc3e10fb83243de25",
+      "captureSha256": "50ac5cef2a956575ec0b24925655304df5b2b04df65c41a62bf2ae1ccc2102ff",
+      "bannerSha256": "9fe1dc65ff4e7c58867d2eeefc730789aabfe6a63af0b6af769661c00e2d55ed",
       "width": 1504,
       "height": 1134
     },
     {
       "banner": "gatewright-pending.webp",
       "capture": "pending/pending-overview.png",
-      "captureSha256": "1a87fa9315908ae7ab5ea35b701ccc0f3617abfaea1aac8360afa1a4b5b6b8e4",
-      "bannerSha256": "9fde08253cd466ae4fe2efa64a01407f74eb9fd6b817ba9b33155645f0c29472",
+      "captureSha256": "5037b4373ba850819f7e82ec0dea672dc25f74ca6344f462ba453ffcb0edf37b",
+      "bannerSha256": "9a0c15c6bd9d282106fe0020415894916681e76a155b27b0decd8d2ff629a2bc",
       "width": 1504,
       "height": 1134
     },
     {
       "banner": "gatewright-memory.webp",
       "capture": "evolution/memory.png",
-      "captureSha256": "33669068938586d9cab753ddd25446c52fb9ebac5b54f4a953e68e16e41d632b",
-      "bannerSha256": "658768479965895340807bfddee736e755154c8a2d841babb63dfb90ec84e92d",
+      "captureSha256": "becb981b038661ccf3fa96483f1759be4ac10e2f654d59ce1064073d6e676198",
+      "bannerSha256": "c0c85fcf2d833706bd14e63071fcc0d2a6390e5468b5812cd743e06288f5230a",
       "width": 1504,
       "height": 1134
     },
     {
       "banner": "gatewright-map.webp",
       "capture": "evolution/map.png",
-      "captureSha256": "e525890a0f4a28e2d4bf1f7d472ebe266f16a2b624fc7edfc06aba616a10b75a",
-      "bannerSha256": "bb81715fa42e42b873cd9a2ec0d87fa8e6dab4c77446399dc29137e29d1931e7",
+      "captureSha256": "a4f31ab34014a7e81e5ae7698237a5049ee0e1b58e68cade1d0fd81306afc8df",
+      "bannerSha256": "9daa9a4a518f19e0ab8a14c1cec23c43af70cad81bcddfe9c8d1d3b75938eeff",
       "width": 1504,
       "height": 1134
     },
     {
       "banner": "gatewright-tasks.webp",
       "capture": "evolution/codex-tasks.png",
-      "captureSha256": "7918639aea17f3b7adb4ca6eaf5be9339f3047482997d60715938750b744f6ca",
-      "bannerSha256": "adbf5a494d27d5e3cb1ee3082f8837f43484e28e106b2396053b36ffd1181c75",
+      "captureSha256": "8516462ca84b6ceda41cf4ee61e5712c121440d19496796a43eca695441a3c60",
+      "bannerSha256": "4b45b3333c747d2f60c9c9c16c1936f51085733e9084f04f303b4ec406bd0a28",
       "width": 1504,
       "height": 1134
     },
     {
       "banner": "gatewright-review.webp",
       "capture": "evolution/codex-review.png",
-      "captureSha256": "7141849cd28aa03df55c2ccd1cc5f9123b5d282f5deb864b49b62513e67bcc2c",
-      "bannerSha256": "03c7bfcae0a23af7bbdf9e5fc93794efc69a1831e49546e91f583ea90efdb4ca",
+      "captureSha256": "faace8d9a13300efb77e24d3b757322eb305a2c6af8a132515ff9d3501e9dbd9",
+      "bannerSha256": "17ccd673c7b337da9113c0f0b288fe409f55b65882456cf373858f36c7055340",
       "width": 1504,
       "height": 1134
     },
     {
       "banner": "gatewright-flow.webp",
       "capture": "evolution/codex-flow.png",
-      "captureSha256": "6820be25433e8cac8f4a0babe2d3e1fc2b06357bc01de6c414603407238c01e1",
-      "bannerSha256": "681ffe9c2b3cc20519fc102d8303d0f017ae4463e03490156f255eea26d9cad8",
+      "captureSha256": "2016d1a7ae4ab1c5ffda3c9ff9459db86e0d5a1d458dfdfa4e916bf89a7ca3b3",
+      "bannerSha256": "122ec88966635d8112ae13089eb8dffba058d6dc3ce76daeaf4ccac1fcbb5f5e",
       "width": 1504,
       "height": 1134
     },
     {
       "banner": "gatewright-costs.webp",
       "capture": "evolution/costs.png",
-      "captureSha256": "6c141605ed58dc821629e61c8c910e5e3779b565221ee16325f27fca3c5235b4",
-      "bannerSha256": "29ecbf8366b18dba0e553c9955290ca643bfa5ef93f8c14a06b439a4edb66dce",
+      "captureSha256": "aadd7d42f34a371f58700251f8c8cd5fc955df2ac6e900f8dc3d7c176f83d914",
+      "bannerSha256": "5711dc6cb8b53f6deed9422487550cd9c0b1889a7ac332835b45710a48655897",
       "width": 1504,
       "height": 1134
     },
     {
       "banner": "gatewright-integrations.webp",
       "capture": "evolution/integrations.png",
-      "captureSha256": "1fc819e8cc3c4aeae2227a8f1257580c04d5c25222c4894dfd6c2856ec94c713",
-      "bannerSha256": "c0a61fe02eb301ed62d923406841e7b9f88af6d0ea876d19a766f11286d64f31",
+      "captureSha256": "1a8bdaaad0bea555c0f4025386066c056028791597bdf48f12bb216a3cc86ebe",
+      "bannerSha256": "f764d04e72c0ed28c30a9b9487f32063e096bf7bd5007bfe030618c60366aa3d",
       "width": 1504,
       "height": 1134
     },
     {
       "banner": "gatewright-connections.webp",
       "capture": "evolution/codex-connections.png",
-      "captureSha256": "f9bd93a5263de8ca5d41f99311196af74ef5f6c65005d8ebf320108c4adf7d1b",
-      "bannerSha256": "d7c48a2659d240747e61a4d2253590f487b0dc87abe9397e1285cb3f9e9b1311",
+      "captureSha256": "2d0bdfce7932edef19c49a20deda934f859d32d32e607de811f7efe9911dcca6",
+      "bannerSha256": "101c2cf59530e0de86382a263cc95cabf80ce4d922a0a696ff5ec46e23f7dc06",
       "width": 1504,
       "height": 1134
     },
     {
       "banner": "gatewright-agents.webp",
       "capture": "evolution/agents.png",
-      "captureSha256": "62f55d225a2767066c39f1e737b43266827e8589c4767447e9fbc6048a4be9bd",
-      "bannerSha256": "b95b4b7539496c5776c916d720f9c1f9b8a12bb6489575f8ab3368bbcbd2e545",
+      "captureSha256": "57fad22ad83fc938c95849cdc171d0b747ec58e332db213f180adb2b2ec7714a",
+      "bannerSha256": "ec4323922a52406fd110f3142bfa84cb7274a7461056f3442c1702b1d1af42b5",
       "width": 1504,
       "height": 1134
     },
     {
       "banner": "gatewright-skills.webp",
       "capture": "evolution/skills.png",
-      "captureSha256": "be2582cfdb102130a55a3889597ed226753076e782a0ff392e7361e57021db87",
-      "bannerSha256": "7fda5d2e6e9abeee145f192eaeee313d31c8574124f241d771cec96269b30592",
+      "captureSha256": "92ba6845a456c1ed9306840d743c8d9a9209fbf345e4c73a39e09e9d3207c97b",
+      "bannerSha256": "01d303417db5d512189016ac713c2f19682bdb2b5e1de74e4e93d304fb162955",
       "width": 1504,
       "height": 1134
     },
     {
       "banner": "gatewright-responsive.webp",
       "capture": "evolution/compact-tasks.png",
-      "captureSha256": "335ad7708272bee1a7e208fd477209213ea9cd418a0d9999732b2fea0d2d76b7",
-      "bannerSha256": "0deb87d65d192c05a17e4dea05094cbce6f1dbe73b45978e8b706f5e5c3599b0",
+      "captureSha256": "42227ec8de01540fdfff740742999b0234d077663e5c19d394aa5ffbf488510a",
+      "bannerSha256": "516998711d6b0a0c1cc4454425c3a5e85fa7c1432c8a797e32bca61fd215faf7",
       "width": 844,
       "height": 1034
     }

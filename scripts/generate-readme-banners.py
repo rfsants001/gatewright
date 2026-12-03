@@ -32,15 +32,13 @@ SCREENS = [
 
 
 def font(size, weight=400):
-    source = ROOT / "node_modules/@fontsource-variable/geist/files/geist-latin-wght-normal.woff2"
+    source = ROOT / f"docs/retro-home/assets/plex-mono-{weight}.woff2"
     face = TTFont(source)
     face.flavor = None
     buffer = BytesIO()
     face.save(buffer)
     buffer.seek(0)
-    result = ImageFont.truetype(buffer, size)
-    result.set_variation_by_axes([weight])
-    return result
+    return ImageFont.truetype(buffer, size)
 
 
 def main():
@@ -51,29 +49,28 @@ def main():
     parser.add_argument("--output", type=Path, default=ROOT / "docs/screenshots")
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
-    title_font, sub_font, label_font = font(30, 600), font(15), font(12, 500)
-    logo = Image.open(ROOT / "build/icon.png").convert("RGBA")
-    logo.thumbnail((40, 40), Image.Resampling.LANCZOS)
+    title_font, sub_font, label_font = font(30, 500), font(15), font(12, 500)
+    mark_font = font(25, 500)
     total_bytes = 0
     manifest = {"capturedOn": args.date, "data": "Disposable fixtures; no authenticated provider billing", "screens": []}
-    for index, (name, source, title, subtitle) in enumerate(SCREENS, 1):
+    for name, source, title, subtitle in SCREENS:
         directory = args.pending if name == "pending" else args.evolution
         capture = Image.open(directory / f"{source}.png").convert("RGB")
         capture.thumbnail((1440, 1440), Image.Resampling.LANCZOS)
         width, height = capture.size
         margin, header, footer = 32, 122, 52
-        canvas = Image.new("RGB", (width + margin * 2, height + header + footer), "#101014")
+        canvas = Image.new("RGB", (width + margin * 2, height + header + footer), "#0c0a08")
         draw = ImageDraw.Draw(canvas)
-        canvas.paste(logo, (margin, 30), logo)
-        draw.text((margin + 54, 23), "GATEWRIGHT / DESKTOP", font=label_font, fill="#fd82c6")
-        draw.text((margin + 54, 43), title, font=title_font, fill="#f5f2f7")
-        draw.text((margin, 91), subtitle, font=sub_font, fill="#aaa4af")
-        label = f"{index:02d} / {len(SCREENS):02d}   ·   TEST DATA"
-        draw.text((canvas.width - margin, 35), label, anchor="rt", font=label_font, fill="#c69bb8")
+        draw.rectangle((margin, 30, margin + 39, 69), fill="#2e1c0e", outline="#956438")
+        draw.text((margin + 20, 50), "G", font=mark_font, anchor="mm", fill="#ffb45f")
+        draw.text((margin + 54, 23), "GATEWRIGHT / DESKTOP", font=label_font, fill="#ffb45f")
+        draw.text((margin + 54, 43), title, font=title_font, fill="#fff0d9")
+        draw.text((margin, 91), subtitle, font=sub_font, fill="#c4ab91")
+        draw.text((canvas.width - margin, 35), "TEST DATA", anchor="rt", font=label_font, fill="#b29a82")
         canvas.paste(capture, (margin, header))
-        draw.rounded_rectangle((margin - 1, header - 1, margin + width, header + height), radius=10, outline="#39323b", width=1)
-        draw.text((margin, header + height + 18), "Captured from Electron · Disposable project · Fixture data", font=label_font, fill="#aaa4af")
-        draw.text((canvas.width - margin, header + height + 18), args.date, anchor="rt", font=label_font, fill="#c69bb8")
+        draw.rectangle((margin - 1, header - 1, margin + width, header + height), outline="#50351f", width=1)
+        draw.text((margin, header + height + 18), "Captured from Electron · Disposable project · Fixture data", font=label_font, fill="#c4ab91")
+        draw.text((canvas.width - margin, header + height + 18), args.date, anchor="rt", font=label_font, fill="#b29a82")
         target = args.output / f"gatewright-{name}.webp"
         canvas.save(target, "WEBP", quality=91, method=6)
         total_bytes += target.stat().st_size

@@ -32,6 +32,8 @@ export async function runFixture() {
     lines.on("line", (line) => {
       const request = JSON.parse(line);
       if (request.method === "initialize") console.log(JSON.stringify({ id: request.id, result: {} }));
+      if (request.method === "model/list")
+        console.log(JSON.stringify({ id: request.id, result: { data: [{ id: "codex-fixture-model", isDefault: true }] } }));
       if (request.method === "hooks/list")
         console.log(
           JSON.stringify({

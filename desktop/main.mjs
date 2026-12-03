@@ -232,7 +232,7 @@ function createWindow() {
     height: 820,
     minWidth: 600,
     minHeight: 480,
-    backgroundColor: "#101014",
+    backgroundColor: "#0c0a08",
     show: false,
     webPreferences: {
       preload: fileURLToPath(new URL("./preload.cjs", import.meta.url)),

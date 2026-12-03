@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <img alt="status" src="https://img.shields.io/badge/status-alpha-fd82c6">
+  <img alt="status" src="https://img.shields.io/badge/status-alpha-ed8a31">
   <img alt="node" src="https://img.shields.io/badge/node-%E2%89%A522.12-339933?logo=node.js&logoColor=white">
   <img alt="typescript" src="https://img.shields.io/badge/TypeScript-strict%20ESM-3178c6?logo=typescript&logoColor=white">
   <img alt="ci" src="https://github.com/rfsants001/gatewright/actions/workflows/ci.yml/badge.svg">
@@ -34,14 +34,14 @@ The terminal remains a supported surface. Connect each project's MCP and support
 
 ### Desktop screenshots
 
-Captured from the current Electron app on **22 November 2026**. Each screen has its own banner; the UI runs against disposable project data. Provider responses, costs, memories, agents and the graph are declared fixtures. Codex examples use a controlled CLI connected to the real Gatewright MCP, with no external subscription billed. [Capture sources and reproduction](docs/screenshots/README.md).
+Captured from Electron on **2 December 2026**. The desktop uses a black and amber terminal theme, square panels, monospaced type, and segmented charts. Screens use disposable project data. Provider responses, costs, memories, agents and the graph are declared fixtures. Codex examples use a controlled CLI connected to the real Gatewright MCP, with no external subscription billed. [Capture sources and reproduction](docs/screenshots/README.md).
 
 
 #### Project
 
-Open a repository, switch between recent projects, and review the MCP and hook configuration for each terminal host. The seven-day chart shows the project's recorded costs at a glance. The Pending tab brings together reviews, interrupted flows, and failed integration operations, with actions that open the corresponding review or diagnostic.
+Open a repository, switch between recent projects, and review the MCP and hook configuration for each terminal host. The animated ASCII G can be paused and follows the system's reduced-motion preference. The seven-day chart shows recorded costs in segmented bars. The Pending tab brings together reviews, interrupted flows, and failed integration operations, with actions that open the corresponding review or diagnostic.
 
-![Project workspace with four detected terminal hosts, a seven-day cost chart, and recent projects](docs/screenshots/gatewright-project.webp)
+![Amber project overview with an ASCII G, terminal host status, and a seven-day cost chart](docs/screenshots/gatewright-project.webp)
 
 #### Pending work
 
@@ -113,7 +113,7 @@ Write a reusable playbook in Markdown and describe when to use it. Gatewright sa
 
 #### Compact windows
 
-The desktop adapts its navigation, panels, forms and dialogs to compact windows. Tables and the code map keep their own scrolling area. The minimum window size is 600 × 480; the layout is also checked at a 480 px effective viewport for display scaling.
+The desktop adapts its navigation, panels, forms and dialogs to compact windows. Tables and the code map keep their own scrolling area. The minimum window size is 600 × 480; the layout is also checked at a 360 px effective viewport for display scaling.
 
 ![Compact desktop window with wrapped navigation and task panels stacked vertically](docs/screenshots/gatewright-responsive.webp)
 
@@ -147,7 +147,7 @@ interactive TUI sits on top for when you'd rather drive it by hand.
 ## What you get
 
 - 🚦 **Four default hook gates** for secrets, edit checks, shell errors and proportion. Scope, completion and handoff gates exist as core modules.
-- 🖥️ **Desktop (Electron + React)** — a local dark-themed workspace for projects, runs, review, usage and configuration. Governs four hosts: Claude Code, Codex, Gemini CLI and **OpenCode** (the latter via a shipped plugin).
+- 🖥️ **Desktop (Electron + React)** — a local retro terminal-style workspace for projects, runs, review, usage and configuration. Governs four hosts: Claude Code, Codex, Gemini CLI and **OpenCode** (the latter via a shipped plugin).
 - 🧭 **Guided SDD flows** — plan, review, and implement with human approval between steps. The desktop also lets you review the final diff.
 - 🧩 **Pluggable modules** — Jev, advisors, savers, models and MCP are swappable `ModuleState`s. Disable a built-in or plug an external one through config — **no compiled adapter**.
 - 🧠 **Jev, a local-AI advisor** — optional, budget-aware, local-first judgment for the fuzzy calls a rule can't settle. It *advises*; it never hard-blocks. Jev is one implementation of a pluggable **Advisor** port.
@@ -590,7 +590,7 @@ src/
   host/       host-contract + Claude Code / Codex / Gemini / OpenCode adapters
   desktop/    Electron bridge + launch (runtime assets live in top-level desktop/)
   mcp/        MCP server
-desktop/      Electron main + preload + React renderer (dark theme, cost chart)
+desktop/      Electron main + preload + React renderer (black and amber theme, segmented cost chart)
 skills/       31 curated SKILL.md playbooks
 scripts/jev/  local-endpoint detection & configuration (Python)
 ```
@@ -635,4 +635,4 @@ npm run test:desktop:evolution
 npm run test:desktop:responsive
 ```
 
-The desktop smokes require a graphical session (CI uses Xvfb on Linux) and disposable projects. The evolution smoke verifies context delivery to a controlled local provider, immutable history, cost attribution, map/file/diff navigation, owned-resource recovery, keyboard focus, vertical scroll and restart. Its controlled Codex path covers native-trust readiness, workspace changes, MCP, diff review, Flow, cancellation and cache accounting. The responsive smoke checks all nine views and three editors/details across seven window sizes, including long project names and unbroken content. Graphify 0.9.114 installation, generation and cleanup were also exercised locally. See [the acceptance record](docs/desktop-product-evolution/screens/validation-2026-11-21/README.md) for evidence and environment limits. Authenticated third-party hosts/proxies still need validation in their own environment; startup CI covers Linux, macOS and Windows.
+The desktop smokes require a graphical session (CI uses Xvfb on Linux) and disposable projects. The evolution smoke verifies context delivery to a controlled local provider, immutable history, cost attribution, map/file/diff navigation, owned-resource recovery, keyboard focus, vertical scroll and restart. Its controlled Codex path covers native-trust readiness, workspace changes, MCP, diff review, Flow, cancellation and cache accounting. The responsive smoke checks ten screen states and four editors or dialogs across eleven viewport sizes, including long project names and unbroken content. Graphify 0.9.114 installation, generation and cleanup were also exercised locally. See [the acceptance record](docs/desktop-product-evolution/screens/validation-2026-11-21/README.md) for evidence and environment limits. Authenticated third-party hosts/proxies still need validation in their own environment; startup CI covers Linux, macOS and Windows.

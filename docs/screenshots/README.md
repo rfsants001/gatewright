@@ -1,4 +1,4 @@
-# README gallery — 22 November 2026
+# README gallery — 2 December 2026
 
 These are captures of the production Electron renderer, not design mockups. The banners add a heading, the current Gatewright mark and capture metadata around the screen. Screen content is never painted over or fabricated by the banner generator.
 
@@ -6,7 +6,7 @@ All projects, memories, usage records, agents and map data are disposable fixtur
 
 | Banner | Capture / scenario |
 | --- | --- |
-| gatewright-project.webp | evolution/project.png — project overview and recorded activity |
+| gatewright-project.webp | evolution/project.png — project overview, ASCII G, host status and segmented daily costs |
 | gatewright-pending.webp | pending/pending-overview.png — journal-derived reviews and installation diagnostics |
 | gatewright-memory.webp | evolution/memory.png — versioned project memory |
 | gatewright-map.webp | evolution/map.png — Graphify fixture with file relationships |
@@ -20,7 +20,7 @@ All projects, memories, usage records, agents and map data are disposable fixtur
 | gatewright-skills.webp | evolution/skills.png — searchable production catalog |
 | gatewright-responsive.webp | evolution/compact-tasks.png — compact 780 × 860 viewport |
 
-`manifest.json` records capture and banner hashes, dimensions and capture date. Most captures use 1440 × 960. The compact capture preserves its native width. Banners use the bundled Geist font and existing vector-derived app icon. WebP files replace the previous gallery at the same paths so downstream links remain valid.
+`manifest.json` records capture and banner hashes, dimensions and capture date. Most captures use 1440 × 960. The compact capture preserves its native width. Banners use the bundled IBM Plex Mono font, square frames, and the desktop's amber palette. WebP files replace the previous gallery at the same paths so downstream links remain valid.
 
 ## Reproduce
 
@@ -30,7 +30,7 @@ From the repository root in a graphical session:
 npm run build
 node desktop/evolution-smoke.mjs release/readme-captures/evolution
 node desktop/pending-smoke.mjs release/readme-captures/pending
-python3 scripts/generate-readme-banners.py release/readme-captures/evolution release/readme-captures/pending --date 2026-11-22
+python3 scripts/generate-readme-banners.py release/readme-captures/evolution release/readme-captures/pending --date 2026-12-02
 ```
 
 The capture scripts use temporary projects and profiles and clean up their processes. `release/` is ignored. The banner utility requires development-only Python packages Pillow and fontTools with WOFF support; normal app builds do not require Python. It reads the bundled Geist WOFF2 from node_modules. To validate compact layouts separately, run `npm run test:desktop:responsive`.

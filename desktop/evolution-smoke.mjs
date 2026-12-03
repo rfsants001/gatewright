@@ -18,6 +18,11 @@ const driver = createDesktopDriver({ root, project, cli });
 const originalPath = process.env.PATH;
 let app, completion;
 const server = createServer(async (request, response) => {
+  if (request.method === "GET" && request.url === "/v1/models") {
+    response.writeHead(200, { "content-type": "application/json" });
+    response.end(JSON.stringify({ data: [{ id: "gpt-4o" }] }));
+    return;
+  }
   let body = "";
   for await (const chunk of request) body += chunk;
   completion = JSON.parse(body);
@@ -49,6 +54,7 @@ async function screenshot(name) {
   await mkdir(screenshotDir, { recursive: true });
   await app.evaluate("document.fonts.ready");
   await app.evaluate("document.activeElement?.blur(); new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
+  await app.evaluate("Promise.allSettled([...document.querySelectorAll('.chart-bars')].flatMap(chart => chart.getAnimations({ subtree: true }).map(animation => animation.finished)))");
   await app.call("Input.dispatchMouseEvent", { type: "mouseMoved", x: 0, y: 0 });
   const shot = await app.call("Page.captureScreenshot", { format: "png" });
   await writeFile(join(screenshotDir, `${name}.png`), Buffer.from(shot.data, "base64"));

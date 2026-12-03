@@ -20,8 +20,12 @@ const sizes = [
   [1024, 768],
   [920, 700],
   [780, 580],
+  [640, 480],
+  [621, 480],
   [600, 480],
   [480, 640],
+  [390, 640],
+  [360, 640],
 ];
 const screenshotArg = process.argv.slice(2).find((arg) => !arg.startsWith("--"));
 const screenshotDir = screenshotArg ? resolve(screenshotArg) : null;
@@ -228,6 +232,9 @@ try {
     );
     await app.click(action);
     await app.waitFor("document.querySelector('dialog[open],.aside-overlay [role=dialog]') !== null");
+    if (name === "setup-dialog") {
+      await app.waitFor("document.querySelector('.setup-dialog .dialog-content[aria-busy=false]') !== null");
+    }
     for (const [width, height] of sizes) await check(name, width, height);
     await app.call("Input.dispatchKeyEvent", {
       type: "keyDown",
