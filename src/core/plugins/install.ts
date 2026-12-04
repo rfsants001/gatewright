@@ -11,7 +11,9 @@ import { detectContent, readPluginMetadata } from "./content.js";
 import { contentHash, lockPath, readLock, upsertLockEntry } from "./lock.js";
 import { installedPlugins, pluginRootFor, pluginsRoot } from "./registry.js";
 import { fetchGit, parseGitInput, resolveGit, type GitOptions } from "./sources/git.js";
+import { parseClaudePluginInput, stageClaudePlugin } from "./sources/claude-plugin.js";
 import { resolveLocal } from "./sources/local.js";
+import { fetchNpm, isNpmInput, parseNpmInput, resolveNpm, type NpmOptions } from "./sources/npm.js";
 import { writeSnapshot } from "./snapshot.js";
 import { setPluginEnabled } from "./state.js";
 import { contentKinds, type ContentKind, type PluginContent, type PluginSource } from "./types.js";
@@ -20,7 +22,7 @@ const ID_RE = /^[a-z][a-z0-9-]{0,47}$/;
 const PREVIEW_ITEMS = 10;
 const TTL_MS = 15 * 60_000;
 
-export interface InstallOptions extends GitOptions {}
+export interface InstallOptions extends GitOptions, NpmOptions {}
 
 export interface InstallPreview {
   id: string;
@@ -113,26 +115,43 @@ function buildPreview(dir: string, source: PluginSource, fallbackName: string): 
 
 function isGitInput(input: string, opts: InstallOptions): boolean {
   const text = input.trim();
-  if (isAbsolute(text)) return !!opts.allowLocalForTests && existsSync(join(text.split("#")[0]!, ".git"));
+  if (isAbsolute(text)) return !!opts.allowLocalForTests && existsSync(join(parseClaudePluginInput(text).repoInput.split("#")[0]!, ".git"));
   return true; // anything else is treated as a git link and validated (https only) by the parser
 }
 
 export async function proposeInstall(input: string, opts: InstallOptions = {}): Promise<InstallProposal> {
   sweep();
   let entry: Staged;
-  if (!isGitInput(input, opts)) {
+  if (isNpmInput(input)) {
+    const { name, spec } = parseNpmInput(input);
+    const resolved = await resolveNpm(name, spec, opts);
+    const tempDir = mkdtempSync(join(tmpdir(), "gw-plugin-"));
+    const dir = join(tempDir, "plugin");
+    try {
+      await fetchNpm(resolved, dir, opts);
+      const source: PluginSource = { kind: "npm", location: resolved.name, ref: resolved.version };
+      entry = { preview: buildPreview(dir, source, resolved.name), dir, tempDir, contentHash: contentHash(dir), expiresAt: Date.now() + TTL_MS };
+    } catch (error) {
+      rmSync(tempDir, { recursive: true, force: true });
+      throw error;
+    }
+  } else if (!isGitInput(input, opts)) {
     const { path } = resolveLocal(input);
     const source: PluginSource = { kind: "local", location: path };
     entry = { preview: buildPreview(path, source, basename(path)), dir: path, contentHash: contentHash(path), expiresAt: Date.now() + TTL_MS };
   } else {
-    parseGitInput(input, opts); // fail fast on non-https before touching the network
-    const { url, commit, repo } = await resolveGit(input, opts);
+    const { repoInput, plugin } = parseClaudePluginInput(input);
+    parseGitInput(repoInput, opts); // fail fast on non-https before touching the network
+    const { url, commit, repo } = await resolveGit(repoInput, opts);
     const tempDir = mkdtempSync(join(tmpdir(), "gw-plugin-"));
-    const dir = join(tempDir, "plugin");
+    let dir = join(tempDir, "plugin");
     try {
       await fetchGit(url, commit, dir, opts);
-      const source: PluginSource = { kind: "git", location: url, ref: commit };
-      entry = { preview: buildPreview(dir, source, repo), dir, tempDir, contentHash: contentHash(dir), expiresAt: Date.now() + TTL_MS };
+      // A marketplace (or an explicit @plugin) makes this a claude-plugin; anything else stays plain git.
+      const claude = await stageClaudePlugin(url, commit, plugin, tempDir, opts);
+      const source: PluginSource = claude ? claude.source : { kind: "git", location: url, ref: commit };
+      dir = claude ? claude.dir : dir;
+      entry = { preview: buildPreview(dir, source, claude?.name ?? repo), dir, tempDir, contentHash: contentHash(dir), expiresAt: Date.now() + TTL_MS };
     } catch (error) {
       rmSync(tempDir, { recursive: true, force: true });
       throw error;

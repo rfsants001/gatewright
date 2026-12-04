@@ -11,14 +11,16 @@ import { readPluginMetadata } from "./content.js";
 import { contentHash, lockPath, readLock, upsertLockEntry } from "./lock.js";
 import { pluginRootFor, pluginsRoot } from "./registry.js";
 import { fetchGit, parseGitInput, resolveGit, type GitOptions } from "./sources/git.js";
+import { splitLocation, stageClaudePlugin } from "./sources/claude-plugin.js";
 import { resolveLocal } from "./sources/local.js";
+import { fetchNpm, latestNpm, resolveNpm, type NpmOptions } from "./sources/npm.js";
 import { indexItems, readSnapshot, writeSnapshot, type ItemIndex } from "./snapshot.js";
 import type { PluginItem, PluginLockEntry, PluginSource } from "./types.js";
 
 const TTL_MS = 15 * 60_000;
 
-export interface UpdateOptions extends GitOptions {
-  /** git only: update (or pin) to this exact 40-hex commit instead of the remote HEAD. */
+export interface UpdateOptions extends GitOptions, NpmOptions {
+  /** git/claude-plugin: update (or pin) to this exact 40-hex commit instead of the remote HEAD. npm: an exact version or ^/~ range instead of latest. */
   target?: string;
 }
 
@@ -69,7 +71,7 @@ function lockEntryFor(id: string): PluginLockEntry {
   if (builtinPlugins().some((p) => p.id === id)) throw new Error("Plugins embutidos acompanham o Gatewright e não têm atualização separada.");
   const entry = readLock(lockPath("gate")).plugins.find((e) => e.id === id);
   if (!entry) throw new Error(`O plugin "${id}" não está instalado.`);
-  if (entry.source.kind !== "git" && entry.source.kind !== "local") throw new Error(`Atualização de plugins "${entry.source.kind}" ainda não é suportada.`);
+  if (entry.source.kind === "builtin") throw new Error("Plugins embutidos acompanham o Gatewright e não têm atualização separada.");
   return entry;
 }
 
@@ -101,11 +103,25 @@ export async function proposeUpdate(id: string, opts: UpdateOptions = {}): Promi
       newSource = { kind: "local", location: path };
       toRef = "local";
       upToDate = contentHash(path) === entry.contentHash;
+    } else if (entry.source.kind === "npm") {
+      const name = entry.source.location;
+      const resolved = await resolveNpm(name, opts.target, opts);
+      newSource = { kind: "npm", location: name, ref: resolved.version };
+      toRef = resolved.version;
+      upToDate = resolved.version === entry.source.ref;
+      if (upToDate && oldExists) {
+        dir = oldRoot;
+      } else {
+        tempDir = mkdtempSync(join(tmpdir(), "gw-plugin-up-"));
+        dir = join(tempDir, "plugin");
+        await fetchNpm(resolved, dir, opts);
+      }
     } else {
-      const base = parseGitInput(entry.source.location, opts).url;
+      const claude = entry.source.kind === "claude-plugin" ? splitLocation(entry.source.location) : undefined;
+      const base = parseGitInput(claude ? claude.url : entry.source.location, opts).url;
       if (opts.target && !/^[0-9a-f]{40}$/i.test(opts.target)) throw new Error("Commit inválido: use os 40 caracteres hexadecimais.");
       const { commit } = await resolveGit(opts.target ? `${base}#${opts.target}` : base, opts);
-      newSource = { kind: "git", location: entry.source.location, ref: commit };
+      newSource = { kind: entry.source.kind, location: entry.source.location, ref: commit };
       toRef = commit;
       upToDate = commit === entry.source.ref;
       if (upToDate && oldExists) {
@@ -113,7 +129,14 @@ export async function proposeUpdate(id: string, opts: UpdateOptions = {}): Promi
       } else {
         tempDir = mkdtempSync(join(tmpdir(), "gw-plugin-up-"));
         dir = join(tempDir, "plugin");
-        await fetchGit(parseGitInput(entry.source.location, opts).url, commit, dir, opts);
+        await fetchGit(base, commit, dir, opts);
+        if (claude) {
+          const staged = await stageClaudePlugin(base, commit, claude.plugin, tempDir, opts);
+          if (!staged || staged.source.kind !== "claude-plugin") {
+            throw new Error(`O plugin "${claude.plugin ?? ""}" não está mais nesse marketplace como pasta do repositório. Remova e instale de novo.`);
+          }
+          dir = staged.dir;
+        }
       }
     }
   } catch (error) {
@@ -202,7 +225,7 @@ export function applyUpdate(revision: string, opts: ApplyUpdateOptions = {}): Ap
     if (created) rmSync(newRoot, { recursive: true, force: true }); // old root and old lock stay as they were
     throw error;
   }
-  if (newSource.kind === "git" && oldRoot !== newRoot) rmSync(oldRoot, { recursive: true, force: true });
+  if (newSource.kind !== "local" && oldRoot !== newRoot) rmSync(oldRoot, { recursive: true, force: true });
   writeSnapshot(entry.id, newRoot);
   discard(s);
   staged.delete(revision);
@@ -215,14 +238,20 @@ export interface AvailableUpdate {
   latest: string;
 }
 
-/** Plugins whose source has something newer (git: remote HEAD ≠ pinned commit; local: folder hash ≠ lock). Unreachable sources are skipped. */
-export async function checkUpdates(opts: GitOptions = {}): Promise<AvailableUpdate[]> {
+/** Plugins whose source has something newer (git/claude-plugin: remote HEAD ≠ pinned commit; npm: dist-tags.latest ≠ pinned version; local: folder hash ≠ lock). Unreachable sources are skipped. */
+export async function checkUpdates(opts: GitOptions & NpmOptions = {}): Promise<AvailableUpdate[]> {
   const out: AvailableUpdate[] = [];
   for (const entry of readLock(lockPath("gate")).plugins) {
     try {
       if (entry.source.kind === "git") {
         const { commit } = await resolveGit(entry.source.location, opts);
         if (commit !== entry.source.ref) out.push({ id: entry.id, current: entry.source.ref ?? "", latest: commit });
+      } else if (entry.source.kind === "claude-plugin") {
+        const { commit } = await resolveGit(splitLocation(entry.source.location).url, opts);
+        if (commit !== entry.source.ref) out.push({ id: entry.id, current: entry.source.ref ?? "", latest: commit });
+      } else if (entry.source.kind === "npm") {
+        const latest = await latestNpm(entry.source.location, opts);
+        if (latest !== entry.source.ref) out.push({ id: entry.id, current: entry.source.ref ?? "", latest });
       } else if (entry.source.kind === "local") {
         const hash = contentHash(entry.source.location);
         if (hash !== entry.contentHash) out.push({ id: entry.id, current: entry.contentHash, latest: hash });

@@ -44,6 +44,8 @@ function sweep(now = Date.now()): void {
 }
 
 /** The only folder a git plugin owns: `<plugins root>/<id>`; null when it would fall outside the registry. */
+const ownsFolder = (kind: PluginSource["kind"]): boolean => kind === "git" || kind === "claude-plugin" || kind === "npm";
+
 function ownedDir(id: string): string | null {
   const root = resolve(pluginsRoot());
   const dir = resolve(join(root, id));
@@ -57,7 +59,7 @@ export function proposeRemove(id: string, opts: { cwd?: string } = {}): RemovePr
   }
   const entry = readLock(lockPath("gate")).plugins.find((e) => e.id === id);
   if (!entry) throw new Error(`O plugin "${id}" não está instalado.`);
-  const dir = entry.source.kind === "git" ? ownedDir(id) : null;
+  const dir = ownsFolder(entry.source.kind) ? ownedDir(id) : null;
   const preview: RemovePreview = {
     id,
     source: entry.source,
@@ -95,7 +97,7 @@ export function applyRemove(revision: string, opts: { cwd?: string } = {}): Remo
   // Lock first: a leftover folder is harmless, a lock entry pointing at nothing is not.
   removeLockEntry(lockFile, s.id);
   const deleted: string[] = [];
-  const dir = entry.source.kind === "git" ? ownedDir(s.id) : null;
+  const dir = ownsFolder(entry.source.kind) ? ownedDir(s.id) : null;
   if (dir && existsSync(dir)) {
     rmSync(dir, { recursive: true, force: true });
     deleted.push(dir);

@@ -5,6 +5,7 @@ import { createHash } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, statSync, writeFileSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, relative, sep } from "node:path";
+import { NPM_VERSION_RE } from "./sources/npm.js";
 import type { PluginLock, PluginLockEntry } from "./types.js";
 
 /** Hard cap on directory entries visited while hashing (same idea as content.ts). */
@@ -67,8 +68,11 @@ function validateEntry(entry: PluginLockEntry): void {
   if (!ID_RE.test(entry.id)) {
     throw new Error(`Id de plugin inválido: "${entry.id}" (use minúsculas, números e hífen, até 48 caracteres).`);
   }
-  if (entry.source.kind === "git" && !GIT_REF_RE.test(entry.source.ref ?? "")) {
+  if ((entry.source.kind === "git" || entry.source.kind === "claude-plugin") && !GIT_REF_RE.test(entry.source.ref ?? "")) {
     throw new Error(`Commit inválido para o plugin "${entry.id}": use os 40 caracteres hexadecimais do commit.`);
+  }
+  if (entry.source.kind === "npm" && !NPM_VERSION_RE.test(entry.source.ref ?? "")) {
+    throw new Error(`Versão inválida para o plugin "${entry.id}": use uma versão exata (ex.: 1.2.3).`);
   }
 }
 
