@@ -4,10 +4,12 @@
 
 ## F1 — Modelo de plugin e estado por projeto
 
-- [ ] **F1-001** Tipos `Plugin`, `PluginContent`, `PluginSource` e estado por projeto estendendo `ModuleRegistry` (PL-03/09). *Done when:* unit liga/desliga plugin e item; config antiga continua válida.
-- [ ] **F1-002** Detecção de conteúdo por layout (SKILL.md, agentes, commands, `.mcp.json`, hooks, `.claude-plugin/`) (§2). *Done when:* fixture no formato do ECC e de plugin do Claude Code contados certo.
-- [ ] **F1-003** `plugins.lock` com hash do conteúdo e status "modificado" (PL-04/§5). *Done when:* reinstalar gera o mesmo lock; editar arquivo marca modificado.
-- [ ] **F1-004** gatewright-essentials como plugin builtin; catálogo lê só o que está ligado mais `_system` (PL-01). *Done when:* desligar essentials tira as 31 skills do catálogo e do MCP; `_system` continua.
+- [x] **F1-001** Tipos `Plugin`, `PluginContent`, `PluginSource` e estado por projeto estendendo `ModuleRegistry` (PL-03/09). *Done when:* unit liga/desliga plugin e item; config antiga continua válida.
+- [x] **F1-002** Detecção de conteúdo por layout (SKILL.md, agentes, commands, `.mcp.json`, hooks, `.claude-plugin/`) (§2). *Done when:* fixture no formato do ECC e de plugin do Claude Code contados certo.
+- [x] **F1-003** `plugins.lock` com hash do conteúdo e status "modificado" (PL-04/§5). *Done when:* reinstalar gera o mesmo lock; editar arquivo marca modificado.
+- [x] **F1-004** gatewright-essentials como plugin builtin; catálogo lê só o que está ligado mais `_system` (PL-01). *Done when:* desligar essentials tira as 31 skills do catálogo e do MCP; `_system` continua.
+
+  - 03/12: F1 entregue (aee55ea, 2a09968, 912c5fe e o commit da F1-004). Ids de rule/command = caminho relativo sem extensão (ECC tem nomes repetidos). Essentials ligado por padrão até decidir o PL-02. Sem MCP prompts registrados, o servidor não anuncia a capacidade de prompts.
 
 ## F2 — Fontes e revisão
 
