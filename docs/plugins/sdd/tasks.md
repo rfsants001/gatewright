@@ -1,0 +1,38 @@
+# SDD · Gatewright totalmente plugável — Tasks
+
+> Spec: [spec.md](spec.md). Cada tarefa = 1 commit Conventional, direto na `main`, sem Co-Authored-By. UI só com tokens do tema âmbar. Marcar `[x]` só com evidência.
+
+## F1 — Modelo de plugin e estado por projeto
+
+- [ ] **F1-001** Tipos `Plugin`, `PluginContent`, `PluginSource` e estado por projeto estendendo `ModuleRegistry` (PL-03/09). *Done when:* unit liga/desliga plugin e item; config antiga continua válida.
+- [ ] **F1-002** Detecção de conteúdo por layout (SKILL.md, agentes, commands, `.mcp.json`, hooks, `.claude-plugin/`) (§2). *Done when:* fixture no formato do ECC e de plugin do Claude Code contados certo.
+- [ ] **F1-003** `plugins.lock` com hash do conteúdo e status "modificado" (PL-04/§5). *Done when:* reinstalar gera o mesmo lock; editar arquivo marca modificado.
+- [ ] **F1-004** gatewright-essentials como plugin builtin; catálogo lê só o que está ligado mais `_system` (PL-01). *Done when:* desligar essentials tira as 31 skills do catálogo e do MCP; `_system` continua.
+
+## F2 — Fontes e revisão
+
+- [ ] **F2-001** Fonte `git` fixada em commit (reaproveita `git-project`) + `local` (PL-05). *Done when:* e2e com repo git de teste local: propor → revisar (contagem) → aplicar → lock.
+- [ ] **F2-002** Atualização com diff de conteúdo e remoção por posse (PL-06/07). *Done when:* commit novo gera plano com itens novos/removidos; remover não toca em nada de outro plugin.
+- [ ] **F2-003** Fonte `claude-plugin` (lê `plugin.json`/`marketplace.json`) e `npm` (PL-05). *Done when:* fixture de plugin do Claude Code instalada e contada.
+- [ ] **F2-004** Migrar Graphify, Jev, MCPs gerenciados e provedores para cards (PL-03). *Done when:* projeto com a config atual mostra os cards certos, sem reinstalar nada.
+
+## F3 — Cards na UI
+
+- [ ] **F3-001** Integrações → Plugins: grade de cards com interruptor acessível (CA-01/02/06). *Done when:* smoke responsivo com 3 cards até 360×640; interruptor por teclado.
+- [ ] **F3-002** Detalhes: conteúdo por tipo com interruptor por item e busca, atualizar, remover (CA-03/04). *Done when:* ligar 10 de 300 skills de fixture reflete no catálogo e no MCP.
+- [ ] **F3-003** "Adicionar plugin" com campo único (link, npm, caminho, nome) usando `known-tools` (CA-05). *Done when:* link do GitHub cai na revisão com contagem.
+
+## F4 — Orquestração
+
+- [ ] **F4-001** `brief.ts` determinístico com teto e precedência (OR-02/05). *Done when:* mesma entrada gera o mesmo texto; empate resolvido pela regra.
+- [ ] **F4-002** Skill `_system/orchestrate-plugins` + brief no system prompt das execuções (OR-01/03a). *Done when:* execução com 2 plugins ligados recebe o brief; desligado não aparece.
+- [ ] **F4-003** Regras por projeto (`.gatewright/rules/plugins.md` + prioridade no estado), editáveis no card (OR-04). *Done when:* regra "vídeo → HyperFrames" aparece no brief.
+- [ ] **F4-004** MCP `gate.plugins` + `gate://plugins` + `plugins_list`; revisão do brief no journal (OR-03b/06). *Done when:* Claude Code externo lê o brief pelo MCP; custos agrupam por plugin.
+
+## F5 — Hooks de plugin
+
+- [ ] **F5-001** Aprovação por hook e detecção de conflito com os gates e entre plugins (PL-08). *Done when:* hook do ECC no mesmo evento de um gate aparece como conflito; nada liga sem aprovar.
+
+## F6 — Aceite
+
+- [ ] **F6-001** Plugar ECC (git), HyperFrames (plugin do Claude Code) e REA (MCP) num projeto real; ligar só parte do ECC; uma tarefa usa a skill que o brief indica. *Done when:* checklist com evidência registrado.
