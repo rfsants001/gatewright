@@ -10,6 +10,7 @@ import type { Provider } from "../../app/providers.js";
 import type { ArtifactStore } from "../artifact-store/types.js";
 import type { AgentProfile } from "../skills/agents.js";
 import type { ModuleState } from "../integrations/modules.js";
+import type { PluginProjectState } from "../plugins/types.js";
 
 export type ConfigScope = "gate" | "project";
 
@@ -36,6 +37,8 @@ export interface GatewrightConfig {
   agents?: AgentProfile[];
   /** Pluggable modules registered at this scope. */
   modules?: ModuleState[];
+  /** Per-project plugin switches (whole plugin and per item). */
+  plugins?: PluginProjectState[];
 }
 
 /** A patch; a key set to `undefined` clears it from the scope. */
@@ -63,6 +66,20 @@ function mergeModules(base: ModuleState[] | undefined, over: ModuleState[] | und
   return [...byId.values()];
 }
 
+function mergePlugins(base: PluginProjectState[] | undefined, over: PluginProjectState[] | undefined): PluginProjectState[] | undefined {
+  if (!base && !over) return undefined;
+  const byId = new Map<string, PluginProjectState>();
+  for (const p of base ?? []) byId.set(p.id, p);
+  for (const p of over ?? []) {
+    const prev = byId.get(p.id);
+    // Project entry wins; item overrides merge key-wise with the project winning.
+    const items = prev?.items || p.items ? { ...prev?.items, ...p.items } : undefined;
+    const { items: _items, ...rest } = p;
+    byId.set(p.id, items ? { ...rest, items } : rest);
+  }
+  return [...byId.values()];
+}
+
 /** Deep-merge a patch over a config (over wins). An explicit `undefined` clears the key;
  *  packages merge by id; jev merges key-wise. */
 export function mergeConfig(base: GatewrightConfig, over: ConfigPatch): GatewrightConfig {
@@ -83,6 +100,8 @@ export function mergeConfig(base: GatewrightConfig, over: ConfigPatch): Gatewrig
   if (pkgs) merged.packages = pkgs;
   const mods = mergeModules(base.modules, over.modules);
   if (mods) merged.modules = mods;
+  const plugins = mergePlugins(base.plugins, over.plugins);
+  if (plugins) merged.plugins = plugins;
   return merged;
 }
 
