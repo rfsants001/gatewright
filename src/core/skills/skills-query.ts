@@ -5,6 +5,7 @@
 import { join } from "node:path";
 import { loadGateSkills } from "./gate-catalog.js";
 import { projectAgents } from "./agents.js";
+import { enabledPluginSkillGroups } from "../plugins/skills.js";
 
 // ─── DTOs ────────────────────────────────────────────────────────────────────
 
@@ -17,6 +18,8 @@ export interface SkillSummary {
   origin: SkillOrigin;
   /** ids of projectAgents(cwd) whose .skills[] includes this skill name */
   dependents: string[];
+  /** builtin plugin that provides this skill (origin stays "bundled") */
+  plugin?: string;
   /** true when the skill dir failed to parse (best-effort name = dir name) */
   invalid?: boolean;
 }
@@ -59,7 +62,7 @@ export function listSkills(
   cwd: string,
   filter?: { query?: string; category?: string; origin?: SkillOrigin },
 ): SkillsListResult {
-  const bundledCat = loadGateSkills();
+  const groups = enabledPluginSkillGroups(cwd);
   const projectCat = loadGateSkills(projectSkillsDir(cwd));
 
   // Build a name→origin map (project wins)
@@ -72,7 +75,7 @@ export function listSkills(
   const summaries: SkillSummary[] = [];
 
   // Bundled skills that are NOT shadowed by a project skill
-  for (const skill of bundledCat.list()) {
+  for (const group of groups) for (const skill of group.skills) {
     if (projectNames.has(skill.frontmatter.name)) continue; // shadowed
     const name = skill.frontmatter.name;
     summaries.push({
@@ -80,6 +83,7 @@ export function listSkills(
       description: skill.frontmatter.description,
       category: resolveCategory(skill.frontmatter.skillKind, skill.frontmatter.metadata),
       origin: "bundled",
+      plugin: group.plugin.id,
       dependents: agents.filter((a) => a.skills.includes(name)).map((a) => a.id),
     });
   }
@@ -97,13 +101,14 @@ export function listSkills(
   }
 
   // Problems: bundled problems get origin "bundled", project problems get "project"
+  const bundledProblems = groups.flatMap((g) => g.problems);
   const allProblems: { dir: string; message: string }[] = [
-    ...bundledCat.problems(),
+    ...bundledProblems,
     ...projectCat.problems(),
   ];
 
   // Invalid entries from problems — best-effort name = dir name
-  for (const p of bundledCat.problems()) {
+  for (const p of bundledProblems) {
     summaries.push({ name: p.dir, description: "", category: "general", origin: "bundled", dependents: [], invalid: true });
   }
   for (const p of projectCat.problems()) {
@@ -128,12 +133,14 @@ export function listSkills(
 }
 
 export function skillDetail(cwd: string, name: string): SkillDetail | null {
-  const bundledCat = loadGateSkills();
   const projectCat = loadGateSkills(projectSkillsDir(cwd));
 
   // Project wins
   const projectSkill = projectCat.resolve(name);
-  const skill = projectSkill ?? bundledCat.resolve(name);
+  const fromPlugin = enabledPluginSkillGroups(cwd)
+    .flatMap((g) => g.skills.map((s) => ({ s, plugin: g.plugin.id })))
+    .find((x) => x.s.frontmatter.name === name);
+  const skill = projectSkill ?? fromPlugin?.s;
   if (!skill) return null;
 
   const origin: SkillOrigin = projectSkill ? "project" : "bundled";
@@ -145,6 +152,7 @@ export function skillDetail(cwd: string, name: string): SkillDetail | null {
     description: skill.frontmatter.description,
     category: resolveCategory(skill.frontmatter.skillKind, metadata),
     origin,
+    ...(!projectSkill && fromPlugin ? { plugin: fromPlugin.plugin } : {}),
     dependents: agents.filter((a) => a.skills.includes(name)).map((a) => a.id),
   };
 

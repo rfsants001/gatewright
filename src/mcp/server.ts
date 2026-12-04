@@ -21,6 +21,7 @@ import { complete as defaultComplete } from "../app/providers.js";
 import { loadGateSkills } from "../core/skills/gate-catalog.js";
 import { composeAgent, projectAgents } from "../core/skills/agents.js";
 import { VERSION } from "../core/version.js";
+import { enabledPluginSkills } from "../core/plugins/skills.js";
 import { registerSkillPrompts } from "./prompts.js";
 import { registerUsageResource, registerConfigResource } from "./resources.js";
 import { MemoryStore, memoryInput, memoryRef } from "../core/memory/store.js";
@@ -206,8 +207,8 @@ export function createMcpServer(
   registerEnvironmentTool(server);
 
   // R1: Skills as MCP prompts (gate.<name>) — zero-argument, body = skill markdown.
-  const catalog = loadGateSkills();
-  registerSkillPrompts(server, catalog, loadGateSkills(join(cwd, ".gatewright", "skills")));
+  // Only skills switched ON for the project (plugins) plus the project's own.
+  registerSkillPrompts(server, { list: () => enabledPluginSkills(cwd) }, loadGateSkills(join(cwd, ".gatewright", "skills")));
 
   for (const agent of projectAgents(cwd)) {
     server.registerPrompt(`gate.agent.${agent.id}`, { description: agent.name }, () => ({

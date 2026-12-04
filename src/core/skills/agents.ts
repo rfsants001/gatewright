@@ -3,6 +3,7 @@ import { z } from "zod";
 import { FileArtifactStore } from "../artifact-store/artifact-store.js";
 import { ConfigStore } from "../config/config-store.js";
 import { loadGateSkills } from "./gate-catalog.js";
+import { enabledPluginSkills } from "../plugins/skills.js";
 
 export const agentSchema = z.object({
   id: z.string().regex(/^[a-z][a-z0-9-]{0,47}$/),
@@ -21,7 +22,7 @@ export type AgentProfile = z.infer<typeof agentSchema>;
 const config = new ConfigStore(new FileArtifactStore());
 
 export function projectSkills(cwd: string) {
-  return new Map([...loadGateSkills().list(), ...loadGateSkills(join(cwd, ".gatewright", "skills")).list()]
+  return new Map([...enabledPluginSkills(cwd), ...loadGateSkills(join(cwd, ".gatewright", "skills")).list()]
     .map((skill) => [skill.frontmatter.name, skill]));
 }
 

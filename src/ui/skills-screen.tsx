@@ -5,12 +5,12 @@
 import { useMemo, useState } from "react";
 import { Box, Text, useInput } from "ink";
 import { AppFrame, ScrollableList, Badge, Icon, TabBar, HINTS_BACK, HINTS_QUIT } from "./components/index.js";
-import { loadGateSkills } from "../core/skills/gate-catalog.js";
+import { projectSkills } from "../core/skills/agents.js";
 import type { Skill } from "../core/skills/types.js";
 import { categoryColor } from "./theme.js";
 
 export function SkillsScreen({ onBack, onQuit, skills }: { onBack: () => void; onQuit: () => void; skills?: Skill[] }) {
-  const list = skills ?? loadGateSkills().list();
+  const list = skills ?? [...projectSkills(process.cwd()).values()];
   const categories = useMemo(
     () => ["all", ...[...new Set(list.map((s) => s.frontmatter.skillKind))].sort()],
     [list],

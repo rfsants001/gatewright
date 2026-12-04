@@ -15,11 +15,12 @@ import { RunLive } from "./run-live.js";
 import { RunScreen } from "./run-screen.js";
 import { SettingsScreen } from "./settings-screen.js";
 import { ProvisionScreen } from "./provision-screen.js";
+import { projectSkills } from "../core/skills/agents.js";
 import { SkillsScreen } from "./skills-screen.js";
 import { FlowScreen, type RunEngine } from "./flow-screen.js";
 import { AskPrompts } from "./ask-prompt.js";
 import { ConfigStore } from "../core/config/config-store.js";
-import { loadGateSkills, buildSkillsSystemPrompt } from "../core/skills/gate-catalog.js";
+import { buildSkillsSystemPrompt } from "../core/skills/gate-catalog.js";
 import { buildApplySteps } from "./apply-steps.js";
 import { detect } from "../core/env/detect.js";
 import type { CheckStatus, EnvironmentReport } from "../core/env/types.js";
@@ -327,7 +328,7 @@ function FlowPage({ onDone }: { onDone: () => void }) {
   const [registry] = useState(() => defaultEngineRegistry());
   const [mcpConfigPath] = useState(() => ensureGateMcpConfig(cwd));
   const [preferredEngineId] = useState(() => new ConfigStore(new FileArtifactStore()).resolve(cwd).defaultEngine);
-  const [skillsPrompt] = useState(() => buildSkillsSystemPrompt(loadGateSkills().list()));
+  const [skillsPrompt] = useState(() => buildSkillsSystemPrompt([...projectSkills(cwd).values()]));
   const [engineId, setEngineId] = useState<string | null | undefined>(undefined); // undefined=detecting, null=none usable
   const [goal, setGoal] = useState<string | null>(null);
 

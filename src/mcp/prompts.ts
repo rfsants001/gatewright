@@ -3,7 +3,6 @@
 // directories are never exposed (reserved for future internal use).
 
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import type { SkillCatalog } from "../core/skills/catalog.js";
 import type { Skill } from "../core/skills/types.js";
 
 /** Returns true when a skill is a system-only skill (never expose publicly). */
@@ -15,7 +14,7 @@ function isSystemSkill(skill: Skill): boolean {
  * Register every public skill in `catalog` as a zero-argument MCP prompt on
  * `server`. Must be called before the server is connected to a transport.
  */
-export function registerSkillPrompts(server: McpServer, catalog: SkillCatalog, project?: SkillCatalog): void {
+export function registerSkillPrompts(server: McpServer, catalog: { list(): Skill[] }, project?: { list(): Skill[] }): void {
   const skills = new Map([...catalog.list(), ...(project?.list() ?? [])].map((skill) => [skill.frontmatter.name, skill]));
   for (const skill of skills.values()) {
     if (isSystemSkill(skill)) continue;
