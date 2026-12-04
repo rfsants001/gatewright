@@ -66,6 +66,12 @@ function layoutProblems() {
     }
     if (document.querySelectorAll(".app-nav button").length !== 6)
       problems.push("navigation areas are missing");
+    const viewport = document.scrollingElement;
+    const shell = document.querySelector(".app-shell");
+    if (viewport.scrollHeight > viewport.clientHeight + 1)
+      problems.push("document scrolls outside the app shell");
+    if (Math.abs(shell.getBoundingClientRect().bottom - viewport.clientHeight) > 1)
+      problems.push("app shell does not fit the viewport");
     const main = document.querySelector("main");
     if (main.clientHeight < 180) problems.push("header/footer leave too little working space");
     main.scrollTop = main.scrollHeight;

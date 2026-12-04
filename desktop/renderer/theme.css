@@ -26,6 +26,7 @@
 }
 
 *, *::before, *::after { box-sizing: border-box; }
+html, body, #root { height: 100%; overflow: clip; }
 body { margin: 0; }
 button, input, select, textarea { font: inherit; min-width: 0; max-width: 100%; }
 button, input, select, textarea, summary { accent-color: var(--accent); }
@@ -75,8 +76,7 @@ svg { flex: none; }
 .app-shell {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
-  height: 100vh;
-  height: 100dvh;
+  height: 100%;
   min-width: 0;
   overflow: hidden;
 }
@@ -136,7 +136,7 @@ svg { flex: none; }
 .statusbar.success { color: var(--success); }
 .statusbar.error { color: var(--error); }
 
-main { min-width: 0; min-height: 0; overflow: auto; scrollbar-gutter: stable; }
+main { position: relative; min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
 main:focus-visible { outline-offset: -2px; }
 .content { min-width: 0; max-width: 1420px; padding: 27px var(--content-gutter) 30px; margin: auto; }
 .page-heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px 15px; margin-bottom: 21px; }
@@ -164,7 +164,7 @@ main:focus-visible { outline-offset: -2px; }
 .badge.error { color: var(--error); }
 .badge.progress { color: var(--progress); }
 
-.table-wrap { min-width: 0; max-width: 100%; overflow-x: auto; overscroll-behavior-x: contain; }
+.table-wrap { position: relative; min-width: 0; max-width: 100%; overflow-x: auto; overscroll-behavior-x: contain; }
 .table-wrap:focus-visible { outline-offset: -3px; }
 table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 th, td { text-align: left; padding: 8px 12px; }
