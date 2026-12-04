@@ -13,12 +13,14 @@
 
 ## F2 — Fontes e revisão
 
-- [ ] **F2-001** Fonte `git` fixada em commit (reaproveita `git-project`) + `local` (PL-05). *Done when:* e2e com repo git de teste local: propor → revisar (contagem) → aplicar → lock.
-- [ ] **F2-002** Atualização com diff de conteúdo e remoção por posse (PL-06/07). *Done when:* commit novo gera plano com itens novos/removidos; remover não toca em nada de outro plugin.
-- [ ] **F2-003** Fonte `claude-plugin` (lê `plugin.json`/`marketplace.json`) e `npm` (PL-05). *Done when:* fixture de plugin do Claude Code instalada e contada.
-- [ ] **F2-004** Migrar Graphify, Jev, MCPs gerenciados e provedores para cards (PL-03). *Done when:* projeto com a config atual mostra os cards certos, sem reinstalar nada.
+- [x] **F2-001** Fonte `git` fixada em commit (reaproveita `git-project`) + `local` (PL-05). *Done when:* e2e com repo git de teste local: propor → revisar (contagem) → aplicar → lock.
+- [x] **F2-002** Atualização com diff de conteúdo e remoção por posse (PL-06/07). *Done when:* commit novo gera plano com itens novos/removidos; remover não toca em nada de outro plugin.
+- [x] **F2-003** Fonte `claude-plugin` (lê `plugin.json`/`marketplace.json`) e `npm` (PL-05). *Done when:* fixture de plugin do Claude Code instalada e contada.
+- [x] **F2-004** Migrar Graphify, Jev, MCPs gerenciados e provedores para cards (PL-03). *Done when:* projeto com a config atual mostra os cards certos, sem reinstalar nada.
 
-- [ ] **F2-005** Jev configurável e instalável pelo Gatewright (JV-01..07): detecção de Ollama/LM Studio no núcleo, modelo por lista, "Instalar Ollama e baixar modelo" pelo Configurar automaticamente (`ollama pull`), configuração no card (endpoint, modelo, orçamento, tempo limite) e botão Testar. *Done when:* projeto sem Ollama instala e configura o Jev só pela UI; com Ollama rodando, o card detecta e lista os modelos; Testar mostra veredito e latência.
+- [x] **F2-005** Jev configurável e instalável pelo Gatewright (JV-01..07): detecção de Ollama/LM Studio no núcleo, modelo por lista, "Instalar Ollama e baixar modelo" pelo Configurar automaticamente (`ollama pull`), configuração no card (endpoint, modelo, orçamento, tempo limite) e botão Testar. *Done when:* projeto sem Ollama instala e configura o Jev só pela UI; com Ollama rodando, o card detecta e lista os modelos; Testar mostra veredito e latência.
+
+  - 03/12: F2 entregue. Fontes: git (link do GitHub com commit, branch ou sem nada → fixa o commit), pasta local, marketplace de plugin do Claude (`owner/repo@plugin`) e npm (`npm:nome@versão`, integridade conferida, sem scripts). Plugin sem licença só com confirmação. Jev: painel em Integrações (detecta, lista modelos, instala Ollama + modelo, testa). Pendências: Testar do Jev não fala com LM Studio (só formato Ollama); endpoint padrão `localhost` vs detectado `127.0.0.1`; `checkUpdates` de marketplace em monorepo pode avisar sem mudança no plugin.
 
 ## F3 — Cards na UI
 
