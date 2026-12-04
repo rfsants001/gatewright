@@ -92,12 +92,17 @@ export function createDesktopDriver({ root, project, cli }) {
       throw new Error(`Condição não observada: ${expression}`);
     };
     state.click = async (label, selector = "button") => {
-      const found = await state.evaluate(`(() => {
+      // Retry briefly: a list that reloads after navigation may not show the button yet.
+      let found = false;
+      for (const deadline = Date.now() + 5000; !found && Date.now() < deadline;) {
+        found = await state.evaluate(`(() => {
       const button = [...document.querySelectorAll(${JSON.stringify(selector)})].find((item) => item.textContent.trim() === ${JSON.stringify(label)});
       if (!button || button.disabled) return false;
       button.click();
       return true;
     })()`);
+        if (!found) await delay(100);
+      }
       assert(found, `Ação indisponível: ${label}`);
       await delay(50);
     };

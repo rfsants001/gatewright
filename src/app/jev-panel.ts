@@ -14,7 +14,7 @@ import { JevConfigStore, type JevConfig } from "../core/jev/config-store.js";
 import { detectEndpoints, type DetectedEndpoint } from "../core/jev/detect-endpoint.js";
 import { JevDecisionEngine } from "../core/jev/jev-engine.js";
 import { ABSTAIN, type ActionCard } from "../core/jev/types.js";
-import { detectHardware, type Hardware } from "../core/env/hardware.js";
+import { detectHardwareAsync, type Hardware } from "../core/env/hardware.js";
 import { rankModels } from "../core/jev/model-catalog.js";
 import { jevEndpointSchema } from "./customize.js";
 import { providerModels, type ModelOption } from "./models.js";
@@ -114,7 +114,7 @@ export async function jevStatus(cwd: string, deps: JevPanelDeps = {}): Promise<J
     config: effectiveConfig(cwd, deps),
     detected: await detectEndpoints(deps.fetchImpl ? { fetchImpl: deps.fetchImpl } : {}),
     lastTest: readLastTest(cwd, artifacts),
-    suggestedModel: suggestModel((deps.hardware ?? detectHardware)()),
+    suggestedModel: suggestModel(deps.hardware ? deps.hardware() : await detectHardwareAsync()),
     features: JEV_FEATURES,
   };
 }

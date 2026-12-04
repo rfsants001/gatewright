@@ -5,6 +5,7 @@
 import { cpus, freemem, totalmem } from "node:os";
 import type { CommandProbe } from "./probes.js";
 import { defaultCommandProbe } from "./probes.js";
+import { defaultAsyncProbe, type AsyncCommandProbe } from "./capabilities.js";
 
 export interface Gpu {
   name: string;
@@ -40,6 +41,35 @@ function detectGpu(probe: CommandProbe): Gpu | undefined {
   const line = lspci?.split("\n")[0]?.split(": ")[1]?.trim();
   if (line) return { name: line };
   return undefined;
+}
+
+/** The commands GPU detection may run, so they can be run ahead of time without blocking. */
+const GPU_PROBES: [string, string[]][] = [
+  ["nvidia-smi", ["--query-gpu=name,memory.total", "--format=csv,noheader,nounits"]],
+  ["system_profiler", ["SPDisplaysDataType"]],
+  ["sh", ["-c", "lspci | grep -i 'vga\\|3d controller'"]],
+];
+const probeKey = (bin: string, args: string[]) => JSON.stringify([bin, args]);
+
+let cached: Promise<Hardware> | undefined;
+
+/**
+ * detectHardware without blocking the event loop: the GPU probes run as async child
+ * processes (in parallel), then the same sync parser reads their results. Memoized —
+ * the machine's hardware doesn't change while Gatewright runs. The desktop bridge must
+ * use this one: the sync version froze every other request for ~1 s.
+ */
+export function detectHardwareAsync(run: AsyncCommandProbe = defaultAsyncProbe): Promise<Hardware> {
+  if (run === defaultAsyncProbe && cached) return cached;
+  const result = (async () => {
+    const outputs = new Map(await Promise.all(GPU_PROBES.map(async ([bin, args]): Promise<[string, string | null]> => {
+      const outcome = await run(bin, args).catch(() => ({ kind: "absent" as const }));
+      return [probeKey(bin, args), outcome.kind === "ok" && outcome.output ? outcome.output : null];
+    })));
+    return detectHardware({ commandProbe: (bin, args = []) => outputs.get(probeKey(bin, args)) ?? null });
+  })();
+  if (run === defaultAsyncProbe) cached = result;
+  return result;
 }
 
 export function detectHardware(opts: { commandProbe?: CommandProbe } = {}): Hardware {

@@ -86,7 +86,7 @@ describe("detectContent", () => {
   });
 
   it("finds the real bundled skills", () => {
-    const c = detectContent("/home/rafaels/dev/gatewright/skills");
+    const c = detectContent(new URL("../../../skills", import.meta.url).pathname);
     expect(c.counts).toEqual({ skill: 31, agent: 0, command: 0, mcp: 0, hook: 0, rule: 0 });
   });
 });
