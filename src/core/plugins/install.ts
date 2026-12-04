@@ -12,6 +12,7 @@ import { contentHash, lockPath, readLock, upsertLockEntry } from "./lock.js";
 import { installedPlugins, pluginRootFor, pluginsRoot } from "./registry.js";
 import { fetchGit, parseGitInput, resolveGit, type GitOptions } from "./sources/git.js";
 import { resolveLocal } from "./sources/local.js";
+import { writeSnapshot } from "./snapshot.js";
 import { setPluginEnabled } from "./state.js";
 import { contentKinds, type ContentKind, type PluginContent, type PluginSource } from "./types.js";
 
@@ -151,6 +152,8 @@ export function cancelInstall(revision: string): void {
 export interface ApplyOptions {
   cwd: string;
   enableInProject?: boolean;
+  /** PL-10: a plugin whose preview had no license is refused unless this is true. */
+  confirmUnlicensed?: boolean;
 }
 
 export interface ApplyResult {
@@ -165,6 +168,9 @@ export function applyInstall(revision: string, opts: ApplyOptions): ApplyResult 
   const entry = staged.get(revision);
   if (!entry) throw new Error("Essa revisão expirou ou não existe. Proponha a instalação de novo.");
   const { preview } = entry;
+  if (!preview.license && !opts.confirmUnlicensed) {
+    throw new Error("Esse plugin não declara licença. Confirme explicitamente (confirmUnlicensed) para instalar mesmo assim.");
+  }
   const lockFile = lockPath("gate");
   const existing = readLock(lockFile).plugins.find((e) => e.id === preview.id);
   const root = pluginRootFor(preview.source, preview.id);
@@ -189,6 +195,7 @@ export function applyInstall(revision: string, opts: ApplyOptions): ApplyResult 
     contentHash: entry.contentHash,
     installedAt: existing?.installedAt ?? new Date().toISOString(),
   });
+  if (preview.source.kind === "local") writeSnapshot(preview.id, root);
   discard(entry);
   staged.delete(revision);
 

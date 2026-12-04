@@ -121,7 +121,7 @@ describe("plugin install", () => {
     expect(preview.id).toBe("mine");
     expect(preview.warnings).toContain("Sem licença: confirme antes de instalar");
     const cwd = project("p");
-    const r = applyInstall(revision, { cwd });
+    const r = applyInstall(revision, { cwd, confirmUnlicensed: true });
     expect(r.root).toBe(dir);
     expect(existsSync(join(tmp, "home", "plugins"))).toBe(false); // not copied
     expect(enabledPluginSkills(cwd).map((s) => s.frontmatter.name)).toEqual(["solo"]);
@@ -132,14 +132,14 @@ describe("plugin install", () => {
     put(dir, "skills/solo/SKILL.md", skill("solo"));
     const { revision } = await proposeInstall(dir);
     put(dir, "skills/solo/extra.txt", "changed");
-    expect(() => applyInstall(revision, { cwd: project("p") })).toThrow(/mudou/);
+    expect(() => applyInstall(revision, { cwd: project("p"), confirmUnlicensed: true })).toThrow(/mudou/);
   });
 
   it("warns when there is no license and de-duplicates ids", async () => {
     const repo = eccRepo({ license: false });
     const p1 = await proposeInstall(repo.dir, T);
     expect(p1.preview.warnings).toContain("Sem licença: confirme antes de instalar");
-    applyInstall(p1.revision, { cwd: project("a") });
+    applyInstall(p1.revision, { cwd: project("a"), confirmUnlicensed: true });
     // Another source with the same name gets a suffix.
     const other = join(tmp, "other");
     put(other, "package.json", JSON.stringify({ name: "everything-cc" }));
@@ -151,7 +151,7 @@ describe("plugin install", () => {
     await expect(proposeInstall("http://github.com/a/b")).rejects.toThrow(/https/);
     await expect(proposeInstall("ssh://git@github.com/a/b")).rejects.toThrow(/https/);
     await expect(proposeInstall("git@github.com:a/b.git")).rejects.toThrow();
-    await expect(proposeInstall("https://github.com/a/b/tree/main")).rejects.toThrow(/commit/);
+    await expect(proposeInstall("https://github.com/a/b/commit/main")).rejects.toThrow(/commit/);
     await expect(proposeInstall(`https://github.com/a/b#nothex`)).rejects.toThrow(/Commit/);
     await expect(proposeInstall(join(tmp, "missing"))).rejects.toThrow(/não encontrada/);
   });
@@ -161,7 +161,7 @@ describe("plugin install", () => {
     const dir = join(tmp, "mine");
     put(dir, "skills/solo/SKILL.md", skill("solo"));
     const { revision } = await proposeInstall(dir);
-    applyInstall(revision, { cwd: project("a") });
+    applyInstall(revision, { cwd: project("a"), confirmUnlicensed: true });
     expect(() => applyInstall(revision, { cwd: project("a") })).toThrow(/expirou/);
   });
 

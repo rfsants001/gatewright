@@ -7,6 +7,7 @@ import { isAbsolute } from "node:path";
 import { pathToFileURL } from "node:url";
 
 const SHA_RE = /^[0-9a-f]{40}$/;
+const REF_RE = /^[A-Za-z0-9._\/-]+$/;
 
 export interface GitOptions {
   /** Tests only: accept file:// URLs and absolute paths. */
@@ -37,7 +38,7 @@ function repoOf(path: string): string {
 }
 
 /** Parse the input into a clean URL, an optional commit and a repo name. Rejects non-https. */
-export function parseGitInput(input: string, opts: GitOptions = {}): { url: string; commit?: string; repo: string } {
+export function parseGitInput(input: string, opts: GitOptions = {}): { url: string; commit?: string; ref?: string; repo: string } {
   let text = input.trim();
   let commit: string | undefined;
   const hash = text.indexOf("#");
@@ -60,22 +61,43 @@ export function parseGitInput(input: string, opts: GitOptions = {}): { url: stri
   const parts = u.pathname.split("/").filter(Boolean);
   if (u.hostname.toLowerCase().replace(/^www\./, "") === "github.com") {
     if (parts.length < 2) throw new Error("Link do GitHub incompleto: faltou o repositório.");
-    const [owner, name, kind, ref] = parts;
+    const [owner, name, kind] = parts;
+    const ref = parts.slice(3).join("/");
+    let branch: string | undefined;
     if (kind === "tree" || kind === "commit") {
-      if (!ref || !SHA_RE.test(ref.toLowerCase())) throw new Error("Link com branch ou tag: use o commit completo (40 caracteres) para fixar a versão.");
-      commit ??= ref.toLowerCase();
+      if (!ref) throw new Error("Link do GitHub incompleto: faltou o branch, a tag ou o commit.");
+      if (SHA_RE.test(ref.toLowerCase())) commit ??= ref.toLowerCase();
+      else if (kind === "commit") throw new Error("Link de commit inválido: use os 40 caracteres hexadecimais.");
+      else if (!commit) {
+        if (!REF_RE.test(ref) || ref.includes("..") || ref.startsWith("-")) throw new Error(`Nome de branch ou tag inválido: "${ref}".`);
+        branch = ref;
+      }
     }
     const repo = repoOf(name!);
-    return { url: `https://github.com/${owner}/${repo}`, ...(commit ? { commit } : {}), repo };
+    return { url: `https://github.com/${owner}/${repo}`, ...(commit ? { commit } : {}), ...(branch ? { ref: branch } : {}), repo };
   }
   const pathname = u.pathname.replace(/\/+$/, "");
   return { url: `${u.origin}${pathname}`, ...(commit ? { commit } : {}), repo: repoOf(pathname) };
+}
+
+/** Current commit of a branch or tag (annotated tags resolve to the commit they point at). */
+export async function resolveRef(url: string, ref: string, opts: GitOptions = {}): Promise<string> {
+  const out = await run([...protocolFlags(!!opts.allowLocalForTests), "ls-remote", "--", url, `refs/heads/${ref}`, `refs/tags/${ref}`, `refs/tags/${ref}^{}`]);
+  const found = new Map<string, string>();
+  for (const line of out.split("\n")) {
+    const [sha, name] = line.trim().split(/\s+/);
+    if (sha && name && SHA_RE.test(sha.toLowerCase())) found.set(name, sha.toLowerCase());
+  }
+  const sha = found.get(`refs/tags/${ref}^{}`) ?? found.get(`refs/heads/${ref}`) ?? found.get(`refs/tags/${ref}`);
+  if (!sha) throw new Error(`Não encontrei o branch ou a tag "${ref}" nesse repositório.`);
+  return sha;
 }
 
 /** Pins the commit: explicit when given, otherwise HEAD of the remote via `git ls-remote`. */
 export async function resolveGit(input: string, opts: GitOptions = {}): Promise<ResolvedGit> {
   const parsed = parseGitInput(input, opts);
   if (parsed.commit) return { url: parsed.url, commit: parsed.commit, repo: parsed.repo };
+  if (parsed.ref) return { url: parsed.url, commit: await resolveRef(parsed.url, parsed.ref, opts), repo: parsed.repo };
   const out = await run([...protocolFlags(!!opts.allowLocalForTests), "ls-remote", "--", parsed.url, "HEAD"]);
   const sha = out.split("\n")[0]?.split(/\s+/)[0]?.toLowerCase() ?? "";
   if (!SHA_RE.test(sha)) throw new Error("Não consegui descobrir o commit atual (HEAD) do repositório.");

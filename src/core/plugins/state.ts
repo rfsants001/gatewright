@@ -1,7 +1,7 @@
 // Per-project plugin switches, persisted in the two-level config (config-store `plugins`).
 
 import { FileArtifactStore } from "../artifact-store/artifact-store.js";
-import { ConfigStore, type ConfigScope } from "../config/config-store.js";
+import { ConfigStore, configPath, type ConfigScope } from "../config/config-store.js";
 import { defaultItemEnabled, itemKey, type ItemKey, type PluginItem, type PluginManifest, type PluginProjectState } from "./types.js";
 
 export interface StateOptions {
@@ -50,4 +50,16 @@ export function isItemEnabled(item: PluginItem, state: PluginProjectState | unde
 
 export function enabledItems(manifest: PluginManifest, state: PluginProjectState | undefined, defaultEnabled: boolean): PluginItem[] {
   return manifest.content.items.filter((item) => isItemEnabled(item, state, defaultEnabled));
+}
+
+/** Drops a plugin's switches (enabled flag and item overrides) from one scope of a project's config. */
+export function clearPluginState(cwd: string, id: string, scope: ConfigScope = "project"): void {
+  checkId(id);
+  const artifacts = new FileArtifactStore();
+  const file = configPath(scope, cwd);
+  const store = new ConfigStore(artifacts);
+  const current = store.read(scope, cwd);
+  if (!current.plugins?.some((p) => p.id === id)) return;
+  const next = { ...current, plugins: current.plugins.filter((p) => p.id !== id) };
+  artifacts.write(file, `${JSON.stringify(next, null, 2)}\n`);
 }
