@@ -18,7 +18,7 @@ export type ContentKind = typeof contentKinds[number];
 
 export interface PluginItem {
   kind: ContentKind;
-  /** Stable id inside the plugin (skill/agent/command name, MCP server name, hook "<event>:<index>", rule file stem). */
+  /** Stable id inside the plugin: skill/agent name, command or rule path relative to its folder without extension ("common/style"), MCP server name, hook "<event>:<index>". */
   id: string;
   /** Human name shown on the card. */
   name: string;
