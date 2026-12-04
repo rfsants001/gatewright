@@ -16,6 +16,8 @@
 - [ ] **F2-003** Fonte `claude-plugin` (lê `plugin.json`/`marketplace.json`) e `npm` (PL-05). *Done when:* fixture de plugin do Claude Code instalada e contada.
 - [ ] **F2-004** Migrar Graphify, Jev, MCPs gerenciados e provedores para cards (PL-03). *Done when:* projeto com a config atual mostra os cards certos, sem reinstalar nada.
 
+- [ ] **F2-005** Jev configurável e instalável pelo Gatewright (JV-01..07): detecção de Ollama/LM Studio no núcleo, modelo por lista, "Instalar Ollama e baixar modelo" pelo Configurar automaticamente (`ollama pull`), configuração no card (endpoint, modelo, orçamento, tempo limite) e botão Testar. *Done when:* projeto sem Ollama instala e configura o Jev só pela UI; com Ollama rodando, o card detecta e lista os modelos; Testar mostra veredito e latência.
+
 ## F3 — Cards na UI
 
 - [ ] **F3-001** Integrações → Plugins: grade de cards com interruptor acessível (CA-01/02/06). *Done when:* smoke responsivo com 3 cards até 360×640; interruptor por teclado.
