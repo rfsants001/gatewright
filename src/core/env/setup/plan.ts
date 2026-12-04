@@ -6,7 +6,7 @@
 import { createHash } from "node:crypto";
 import { capabilityInfo, type AsyncCommandProbe, type CapabilityId, type CapabilityReport } from "../capabilities.js";
 import { targetId, targetPlatform, type Target } from "./executor.js";
-import { recipes, type Manager, type Recipe, type RecipePlatform, type SetupTarget } from "./recipes.js";
+import { itemSteps, ollamaModelPattern, recipes, type Manager, type Recipe, type RecipePlatform, type SetupTarget } from "./recipes.js";
 
 const managerOrder: Manager[] = ["winget", "brew", "apt", "dnf", "script", "npm"];
 
@@ -42,6 +42,10 @@ export interface PlanItem {
   reason?: string;
   recipe?: RecipeView;
   alternatives: Pick<RecipeView, "id" | "label" | "userScope" | "admin">[];
+  /** Ollama only: model to download (`ollama pull`) as the last step. */
+  model?: string;
+  /** Ollama already installed: the plan only downloads the model. */
+  modelOnly?: boolean;
   /** Added because another item needs it. */
   prerequisite?: boolean;
 }
@@ -63,14 +67,17 @@ export interface PlanInput {
   select?: CapabilityId[];
   /** Override the preferred recipe per target. */
   choices?: Partial<Record<SetupTarget, string>>;
+  /** JV-04: model for the `ollama pull` step of the ollama item (installs or, if present, only downloads). */
+  ollamaModel?: string;
 }
 
-export function viewRecipe(recipe: Recipe): RecipeView {
+export function viewRecipe(recipe: Recipe, extra: { model?: string; modelOnly?: boolean } = {}): RecipeView {
+  const steps = itemSteps(recipe, extra);
   return {
     id: recipe.id, label: recipe.label, source: recipe.source, manager: recipe.manager, userScope: recipe.userScope,
-    admin: recipe.steps.some((step) => step.admin === true), restart: recipe.restart === true,
-    steps: recipe.steps.map((step) => ({ label: step.label, shell: step.shell, script: step.script, admin: step.admin === true })),
-    after: recipe.after ?? [],
+    admin: steps.some((step) => step.admin === true), restart: recipe.restart === true && !extra.modelOnly,
+    steps: steps.map((step) => ({ label: step.label, shell: step.shell, script: step.script, admin: step.admin === true })),
+    after: extra.modelOnly ? [] : recipe.after ?? [],
   };
 }
 
@@ -94,11 +101,18 @@ export function planSetup(input: PlanInput): SetupPlan {
   const pick = (target: SetupTarget, pool: Recipe[]) =>
     pool.find((recipe) => recipe.id === input.choices?.[target]) ?? pool[0];
 
+  const model = input.ollamaModel?.trim() || undefined;
+  if (model && !ollamaModelPattern.test(model)) throw new Error(`Nome de modelo inválido para o Ollama: "${model}".`);
   const items: PlanItem[] = [];
   let needsNode = false;
   for (const capability of wanted) {
     const label = targetLabel(capability);
     const status = statusOf(capability);
+    if (status === "ok" && capability === "ollama" && model && recipePlatform) {
+      // Already installed: the plan only downloads the model, with the same reviewable step.
+      const any = recipes.find((recipe) => recipe.target === "ollama" && recipe.platform === recipePlatform);
+      if (any) { items.push({ target: capability, label, status: "install", model, modelOnly: true, reason: "Ollama já instalado: só baixa o modelo.", recipe: viewRecipe(any, { model, modelOnly: true }), alternatives: [] }); continue; }
+    }
     if (status === "ok") { items.push({ target: capability, label, status: "skip", reason: "Já instalado.", alternatives: [] }); continue; }
     const pool = recipePlatform ? candidates(capability, recipePlatform, input.managers, nodeAvailable || nodeRecipes.length > 0) : [];
     const chosen = pick(capability, pool);
@@ -107,7 +121,8 @@ export function planSetup(input: PlanInput): SetupPlan {
       continue;
     }
     if (chosen.needs?.includes("node") && !nodeAvailable) needsNode = true;
-    items.push({ target: capability, label, status: "install", recipe: viewRecipe(chosen),
+    const withModel = capability === "ollama" && model ? { model } : {};
+    items.push({ target: capability, label, status: "install", ...withModel, recipe: viewRecipe(chosen, withModel),
       alternatives: pool.filter((recipe) => recipe.id !== chosen.id).map((recipe) => {
         const view = viewRecipe(recipe);
         return { id: view.id, label: view.label, userScope: view.userScope, admin: view.admin };

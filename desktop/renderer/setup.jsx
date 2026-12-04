@@ -106,7 +106,7 @@ function OperationSummary({ operation, request, onChanged }) {
  * Configurar automaticamente (AUTO-01/02/05/06/07): review the plan, apply it with a live
  * log, answer privilege/manual/login questions on the spot, and end on a verified summary.
  */
-export function SetupDialog({ select, operation: initialOperation, request, onClose, onFinished }) {
+export function SetupDialog({ select, ollamaModel, operation: initialOperation, request, onClose, onFinished }) {
   const dialog = useRef(null);
   const [phase, setPhase] = useState(initialOperation ? "finished" : "planning");
   const [plan, setPlan] = useState(null);
@@ -126,7 +126,7 @@ export function SetupDialog({ select, operation: initialOperation, request, onCl
     if (phase !== "planning") return;
     let current = true;
     setError("");
-    void request("environment.plan", { ...(selected ? { select: selected } : {}), choices }).then((result) => {
+    void request("environment.plan", { ...(selected ? { select: selected } : {}), ...(ollamaModel ? { ollamaModel } : {}), choices }).then((result) => {
       if (!current) return;
       if (!result.ok) { setError(result.error); setPhase("review"); return; }
       setPlan(result.data);

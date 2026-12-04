@@ -85,12 +85,13 @@ export function createSetupController(deps: SetupControllerDeps) {
 
   return {
     async plan(params: unknown): Promise<SetupPlan> {
-      const { select, choices } = z.object({
+      const { select, choices, ollamaModel } = z.object({
         select: z.array(z.enum(capabilityIds)).optional(),
+        ollamaModel: z.string().trim().min(1).max(130).optional(),
         choices: z.record(z.string(), z.string()).optional(),
       }).parse(params ?? {});
       const [report, managers] = await Promise.all([detect(), detectManagers(probe, targetPlatform(target))]);
-      const plan = planSetup({ target, report, managers, ...(select ? { select } : {}), ...(choices ? { choices: choices as Partial<Record<SetupTarget, string>> } : {}) });
+      const plan = planSetup({ target, report, managers, ...(select ? { select } : {}), ...(ollamaModel ? { ollamaModel } : {}), ...(choices ? { choices: choices as Partial<Record<SetupTarget, string>> } : {}) });
       if (plans.size >= 20) plans.clear();
       plans.set(plan.revision, plan);
       return plan;

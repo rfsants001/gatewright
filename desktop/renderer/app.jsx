@@ -15,6 +15,7 @@ import { GateSculpture } from "./gate-sculpture.jsx";
 import { CostTimeline, Usage } from "./usage.jsx";
 import { EnvironmentPanel, unavailableReason } from "./environment.jsx";
 import { SetupDialog } from "./setup.jsx";
+import { JevPanel, jevTestSummary, verdictLabel } from "./jev.jsx";
 import { envLabel, RuntimeInstallPrompt, WslPanel } from "./wsl.jsx";
 
 const gate = window.gatewright;
@@ -415,13 +416,16 @@ function verificationLabel(result) {
   return "Registrado";
 }
 
-function IntegrationsPage({ cwd, cwdRef: cwdRefProp, data, operations, opsRef, saveProvider, propose, testIntegration, connect, bridgeRequest, refresh, onOperation, onSetup, onSetupOperation }) {
+function IntegrationsPage({ cwd, cwdRef: cwdRefProp, data, operations, opsRef, saveProvider, propose, testIntegration, connect, bridgeRequest, refresh, onOperation, onSetup, onSetupOperation, setupActive }) {
   // ── local state ──────────────────────────────────────────────────────────
   const [helpOpen, setHelpOpen] = useState(false);
   const helpBtnRef = useRef(null);
 
   // Per-integration health results (name → DiagnosticResult | {pending:true} | null)
   const [health, setHealth] = useState({});
+  // Last Jev test (from the Jev panel or the health row); null until one ran.
+  const [jevLast, setJevLast] = useState(null);
+  const [jevTesting, setJevTesting] = useState(false);
 
   // Proposal under review: { revision, change, plan, applyError, applying }
   const [proposal, setProposal] = useState(null);
@@ -698,6 +702,35 @@ function IntegrationsPage({ cwd, cwdRef: cwdRefProp, data, operations, opsRef, s
     </div>;
   }
 
+  async function testJev() {
+    setJevTesting(true);
+    const result = await bridgeRequest("jev.test", { cwd });
+    setJevTesting(false);
+    if (cwdRefProp.current !== cwd) return;
+    if (result.ok) setJevLast(result.data);
+  }
+
+  function renderJevHealth() {
+    const tone = jevTesting ? "progress" : !jevLast ? "neutral" : jevLast.ok ? "success" : "error";
+    return <div key="jev" className="health-item">
+      <div className="health-row">
+        <strong>Jev</strong>
+        <Status tone={tone}>{jevTesting ? "Testando…" : !jevLast ? "Nunca testado" : jevLast.ok ? `Verificado · ${verdictLabel[jevLast.verdict] ?? jevLast.verdict}` : "Falhou"}</Status>
+      </div>
+      {jevLast && <div className="health-facts">
+        <span>Última tentativa · {new Date(jevLast.at).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}</span>
+        {jevLast.latencyMs != null && <span>Latência · {jevLast.latencyMs} ms</span>}
+        <span>{jevLast.model}</span>
+        {!jevLast.ok && <span>{jevTestSummary(jevLast)}</span>}
+      </div>}
+      <div style={{ marginTop: 8 }}>
+        <button type="button" aria-busy={jevTesting ? "true" : "false"} onClick={testJev} disabled={jevTesting}>
+          <RefreshCw size={13} aria-hidden="true" />{jevTesting ? "Testando…" : "Testar agora"}
+        </button>
+      </div>
+    </div>;
+  }
+
   // ── health section: all registered integrations ──────────────────────────
   function renderHealthSection() {
     const { mcp = [], packages = [], jev = false } = data.integrations || {};
@@ -718,8 +751,8 @@ function IntegrationsPage({ cwd, cwdRef: cwdRefProp, data, operations, opsRef, s
         {packages.filter(({ id }) => !mcp.some((server) => server.name === id)).map(({ id }) =>
           renderHealthItem(id, id, health[id], null, true)
         )}
-        {/* Jev is an advisor module, not an MCP: there is no connection to check. */}
-        {jev && renderHealthItem("jev", "Jev", health["jev"], null, false)}
+        {/* Jev is an advisor, not an MCP: its health is the last real test (JV-06). */}
+        {jev && renderJevHealth()}
       </div>
     </section>;
   }
@@ -739,6 +772,8 @@ function IntegrationsPage({ cwd, cwdRef: cwdRefProp, data, operations, opsRef, s
     <EnvironmentPanel environment={data.environment} operations={data.environment?.operations} request={bridgeRequest} onRefreshed={() => refresh()}
       onSetup={onSetup} onOpenOperation={onSetupOperation} />
     {!!operations.length && <section className="surface section"><header className="panel-heading"><div><h2>Histórico de instalações</h2><p>Reabra etapas e confira recursos antes de repetir uma receita.</p></div></header><div className="table-wrap" tabIndex={0} role="region" aria-label="Configurações e projetos"><table><thead><tr><th>Operação</th><th>Estado</th><th>Atualizada</th><th>Ação</th></tr></thead><tbody>{operations.map((op) => <tr key={op.id}><th>{op.recipeKind}<small className="path-value"> · {op.id.slice(0, 8)}</small></th><td>{({ succeeded: "Concluída", partial: "Verificar recursos", failed: "Encerrada com falha", reverted: "Recursos removidos", running: "Em andamento", pending: "Pendente" })[op.status]}</td><td>{new Date(op.updatedAt).toLocaleString("pt-BR")}</td><td><button onClick={() => onOperation(op)}>Ver operação</button></td></tr>)}</tbody></table></div></section>}
+    <JevPanel cwd={cwd} request={bridgeRequest} onSetup={onSetup} reloadKey={setupActive ? "setup" : "idle"}
+      onChanged={() => void refresh()} onLastTest={setJevLast} />
     {/* Propose form + provider form */}
     <div className="settings-grid" style={{ marginTop: proposal ? 13 : 0 }}>
       {/* Provider form (unchanged) */}
@@ -888,7 +923,7 @@ function ProposeForm({ providers, hosts, providerId, setProviderId, generating, 
   </section>;
 }
 
-// Structured controls for the deterministic recipes (link-project, JEV, Graphify).
+// Structured controls for the deterministic recipes (link-project, Graphify). Jev has its own panel (jev.jsx).
 // Each builds a recipe from typed fields and sends it through the same review/apply
 // flow — no LLM, no guessing a pinned version.
 function AddIntegrationCard({ onBuild, busy, error, graphifyVersion }) {
@@ -902,19 +937,6 @@ function AddIntegrationCard({ onBuild, busy, error, graphifyVersion }) {
           if (path) onBuild({ kind: "link-project", path });
         }}>Escolher pasta…</button></div>
       </div>
-
-      <form className="structured-row" onSubmit={(event) => {
-        event.preventDefault();
-        const form = new FormData(event.currentTarget);
-        onBuild({ kind: "jev", endpoint: form.get("endpoint").trim(), model: form.get("model").trim() });
-      }}>
-        <strong>Configurar JEV</strong>
-        <div className="form-grid">
-          <label>Endpoint<input name="endpoint" type="url" placeholder="http://127.0.0.1:11434/" required /></label>
-          <label>Modelo<input name="model" placeholder="qwen2.5" required /></label>
-        </div>
-        <div className="actions"><button disabled={busy}>Propor JEV</button></div>
-      </form>
 
       <form className="structured-row" onSubmit={(event) => {
         event.preventDefault();
@@ -1400,11 +1422,11 @@ function App() {
           : page === "skills" ? <SkillsPage cwd={cwd} cwdRef={cwdRef} catalog={data.skillDetails} save={(skill) => saveLibrary("skill.save", "skill", skill, "Skill salva no projeto.")}
           onNavigateAgent={(id) => { setPage("agents"); }} />
           : <>{focusedOperation && <OperationDetails key={focusedOperation.id} cwd={cwd} request={bridgeRequest} onChanged={() => refresh()} operation={focusedOperation} onClose={() => setFocusedOperation(null)} />}
-            <IntegrationsPage key={cwd} {...{ cwd, cwdRef, data, operations: data.operations ?? [], opsRef, saveProvider, propose, testIntegration, connect, bridgeRequest, refresh, onOperation: setFocusedOperation, onSetup: (select) => setSetup({ select }), onSetupOperation: (operation) => setSetup({ operation }) }} /></>}
+            <IntegrationsPage key={cwd} {...{ cwd, cwdRef, data, operations: data.operations ?? [], opsRef, saveProvider, propose, testIntegration, connect, bridgeRequest, refresh, onOperation: setFocusedOperation, onSetup: (select, extra) => setSetup({ select, ...extra }), onSetupOperation: (operation) => setSetup({ operation }), setupActive: !!setup }} /></>}
     </div></main>
     <footer className={`statusbar ${footerNotice.tone}`} role="status">{footerNotice.tone === "success" ? <CircleCheck size={13} aria-hidden="true" /> : <span aria-hidden="true" />}{footerNotice.text}</footer>
     {modal && <Modal modal={modal} notice={notice} onClose={() => setModal(null)} />}
-    {setup && <SetupDialog select={setup.select} operation={setup.operation} request={bridgeRequest} onClose={() => setSetup(null)} onFinished={() => refresh()} />}
+    {setup && <SetupDialog select={setup.select} ollamaModel={setup.ollamaModel} operation={setup.operation} request={bridgeRequest} onClose={() => setSetup(null)} onFinished={() => refresh()} />}
     {questions && <FlowQuestions key={questions.token} data={questions} notice={notice} onAnswer={answer} onStop={cancel} />}
     {resumedRun && !questions && <ResumedRunPanel title={resumedRun.title} onResume={resumeFlow} onStop={cancel} />}
   </div>;

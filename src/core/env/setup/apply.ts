@@ -8,7 +8,7 @@ import type { AsyncCommandProbe, CapabilityId, CapabilityReport } from "../capab
 import { invocationFor, targetPlatform, type Elevation, type StepRunner, type Target } from "./executor.js";
 import type { SetupOperationStore, OperationItem, OperationStepRecord, SetupOperation } from "./operations.js";
 import type { SetupPlan } from "./plan.js";
-import { recipeById, type RecipeStep, type SetupTarget } from "./recipes.js";
+import { itemSteps, recipeById, type RecipeStep, type SetupTarget } from "./recipes.js";
 
 export type ElevationOption = "password" | "native" | "manual";
 
@@ -75,11 +75,12 @@ export function newOperation(plan: SetupPlan, kind: SetupOperation["kind"], now:
     id: `env-${randomUUID()}`, kind, env: plan.env, revision: plan.revision, status: "running", startedAt: now, updatedAt: now, owned: [],
     items: plan.items.filter((item) => item.status === "install").map((item): OperationItem => {
       const recipe = recipeById(item.recipe!.id)!;
-      const steps = kind === "remove" ? recipe.uninstall ?? [] : recipe.steps;
+      const steps = kind === "remove" ? recipe.uninstall ?? [] : itemSteps(recipe, item);
       return {
-        target: item.target, label: item.label, recipeId: recipe.id, status: "pending", restart: kind === "install" && recipe.restart === true,
+        target: item.target, label: item.label, recipeId: recipe.id, status: "pending", restart: kind === "install" && recipe.restart === true && !item.modelOnly,
+        ...(kind === "install" && item.model ? { model: item.model } : {}), ...(kind === "install" && item.modelOnly ? { modelOnly: true } : {}),
         steps: steps.map((step) => ({ label: step.label, command: step.script, admin: step.admin === true, status: "pending" })),
-        actions: kind === "install" ? (recipe.after ?? []).map((action) => ({ ...action, status: "pending" as const })) : [],
+        actions: kind === "install" && !item.modelOnly ? (recipe.after ?? []).map((action) => ({ ...action, status: "pending" as const })) : [],
       };
     }),
   };
@@ -158,7 +159,7 @@ export async function applySetup(operation: SetupOperation, deps: ApplyDeps): Pr
       continue;
     }
     const before = await targetPresent(item.target, await deps.detect(), deps.probe);
-    if (before.present !== remove) {
+    if (before.present !== remove && !item.modelOnly) {
       item.status = "skipped";
       item.reason = remove ? "Já não está presente." : "Já instalado.";
       save();
@@ -166,7 +167,7 @@ export async function applySetup(operation: SetupOperation, deps: ApplyDeps): Pr
     }
     item.status = "running";
     save();
-    const steps = remove ? recipe.uninstall ?? [] : recipe.steps;
+    const steps = remove ? recipe.uninstall ?? [] : itemSteps(recipe, item);
     let outcome: "ok" | "failed" | "manual" | "deferred" | "cancelled" = "ok";
     for (let index = 0; index < steps.length && outcome !== "failed" && outcome !== "cancelled" && outcome !== "deferred"; index++) {
       const record = item.steps[index]!;
@@ -188,7 +189,7 @@ export async function applySetup(operation: SetupOperation, deps: ApplyDeps): Pr
     } else if (after.present) {
       item.status = "succeeded";
       if (after.version) item.version = after.version;
-      operation.owned.push({ target: item.target, recipeId: item.recipeId });
+      if (!item.modelOnly) operation.owned.push({ target: item.target, recipeId: item.recipeId });
     } else {
       item.status = item.restart ? "awaiting-restart" : "needs-reopen";
       item.reason = item.restart ? "Reinicie o computador para concluir." : "Instalado, mas ainda não detectado. Reabra o terminal ou o app e verifique.";
@@ -235,7 +236,7 @@ export async function verifyOperation(operation: SetupOperation, deps: Pick<Appl
       item.status = "succeeded";
       delete item.reason;
       if (version) item.version = version;
-      if (!remove && !operation.owned.some((owned) => owned.target === item.target)) operation.owned.push({ target: item.target, recipeId: item.recipeId });
+      if (!remove && !item.modelOnly && !operation.owned.some((owned) => owned.target === item.target)) operation.owned.push({ target: item.target, recipeId: item.recipeId });
     } else if (item.status === "running" || item.status === "pending") {
       item.status = "failed";
       item.reason = "A operação foi interrompida antes de concluir.";

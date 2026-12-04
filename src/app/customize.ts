@@ -30,11 +30,13 @@ const linkProjectRecipe = z.object({ kind: z.literal("link-project"), path: z.st
 const graphifyRecipe = z.object({ kind: z.literal("graphify"), version: z.string().regex(/^\d+\.\d+\.\d+$/) }).strict();
 // Form/recognition input: the version may be left out and is then resolved from PyPI (resolveRecipe).
 const graphifyRequest = graphifyRecipe.extend({ version: graphifyRecipe.shape.version.optional() }).strict();
-const jevRecipe = z.object({ kind: z.literal("jev"), endpoint: z.url().refine((value) => {
+/** Jev talks to a local server only: plain HTTP on loopback, no credentials, no path. */
+export const jevEndpointSchema = z.url().refine((value) => {
   const url = new URL(value);
   return url.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)
     && !url.username && !url.password && !url.search && !url.hash && url.pathname === "/";
-}), model: z.string().trim().min(1).max(150) }).strict();
+}, "O Jev só aceita um endereço local (http://127.0.0.1:porta), sem usuário nem caminho.");
+const jevRecipe = z.object({ kind: z.literal("jev"), endpoint: jevEndpointSchema, model: z.string().trim().min(1).max(150) }).strict();
 
 export const changeSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("provider"), provider: providerSchema }).strict(),

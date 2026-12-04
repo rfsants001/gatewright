@@ -32,6 +32,9 @@ export interface OperationItem {
   reason?: string;
   version?: string;
   restart: boolean;
+  /** Ollama only: model downloaded by the last step (`modelOnly`: Ollama was already installed). */
+  model?: string;
+  modelOnly?: boolean;
   steps: OperationStepRecord[];
   actions: { label: string; command: string; status: "pending" | "done" | "skipped" | "deferred" }[];
 }

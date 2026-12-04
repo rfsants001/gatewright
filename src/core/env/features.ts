@@ -52,7 +52,7 @@ export const methodFeature: Record<string, FeatureId> = {
   "agent.preview": "agents", "agent.save": "agents", "agent.update": "agents", "agent.delete": "agents",
   "memory.list": "memory", "memory.upsert": "memory", "memory.delete": "memory", "memory.resolve": "memory",
   "usage.get": "costs", "run.list": "costs", "run.detail": "costs",
-  "provider.save": "integrations", "integration.test": "integrations",
+  "provider.save": "integrations", "jev.status": "integrations", "jev.models": "integrations", "jev.save": "integrations", "jev.test": "integrations", "integration.test": "integrations",
   "integration.operation.get": "integrations", "integration.operation.inspect": "integrations", "integration.operation.recover": "integrations",
   "customize.propose": "integrations", "customize.build": "integrations", "customize.apply": "integrations",
   "terminal.preview": "hooks.host", "terminal.apply": "hooks.host", "terminal.test": "hooks.host",

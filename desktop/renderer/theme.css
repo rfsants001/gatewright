@@ -50,6 +50,8 @@ button:active { background: var(--raised); }
 button:disabled { opacity: .48; cursor: default; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 button.primary { background: var(--primary); border-color: var(--primary); color: var(--primary-ink); font-weight: 650; }
+button[role="switch"] { min-width: 104px; }
+button[role="switch"][aria-checked="false"] { border-color: var(--control-line); color: var(--muted); }
 button.primary:hover:not(:disabled) { background: var(--accent); border-color: var(--accent); }
 button.danger { color: var(--error); }
 input, textarea, select {

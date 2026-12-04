@@ -48,6 +48,7 @@ import { availabilityMap, featureCatalog } from "../core/env/features.js";
 import { errorReply, translateGitError } from "../core/env/unavailable.js";
 import { createSetupController } from "./environment-setup.js";
 import { listModels } from "../app/models.js";
+import { jevModels, jevSave, jevStatus, jevTest } from "../app/jev-panel.js";
 
 const requestSchema = z.object({ id: z.number(), method: z.string(), params: z.unknown().optional() });
 const projectPath = z.object({ cwd: z.string().min(1) });
@@ -385,6 +386,10 @@ export async function serveDesktop(): Promise<void> {
         modelCache.set(key, { at: Date.now(), list });
         return list;
       }
+      case "jev.status": return jevStatus(cwd);
+      case "jev.models": return jevModels(params);
+      case "jev.save": return jevSave(cwd, params);
+      case "jev.test": return jevTest(cwd, params);
       case "usage.get": {
         const { days } = projectPath.extend({ days: z.union([z.literal(7), z.literal(30)]).optional() }).parse(params);
         const since = days ? new Date(new Date().getFullYear(), new Date().getMonth(), new Date().getDate() - days + 1).getTime() : undefined;

@@ -105,3 +105,29 @@ describe("detectManagers", () => {
     expect([...await detectManagers(async () => ({ kind: "absent" }), "win32")]).toEqual(["script"]);
   });
 });
+
+describe("planSetup: ollama pull (JV-04)", () => {
+  it("adds `ollama pull <model>` as the last, reviewable step of the install", () => {
+    const plan = planSetup({ target: linux, report: report(["ollama"]), managers: m("script"), select: ["ollama"], ollamaModel: "qwen2.5:7b" });
+    const item = plan.items[0]!;
+    expect(item).toMatchObject({ status: "install", model: "qwen2.5:7b" });
+    expect(item.recipe!.steps.map((step) => step.script)).toEqual(["curl -fsSL https://ollama.com/install.sh | sh", "ollama pull qwen2.5:7b"]);
+  });
+
+  it("only downloads the model when Ollama is already installed", () => {
+    const plan = planSetup({ target: windows, report: report([]), managers: m("winget"), select: ["ollama"], ollamaModel: "llama3.2:3b" });
+    expect(plan.items[0]).toMatchObject({ status: "install", modelOnly: true });
+    expect(plan.items[0]!.recipe!.steps.map((step) => [step.shell, step.script])).toEqual([["powershell", "ollama pull llama3.2:3b"]]);
+  });
+
+  it("changes the revision with the model and refuses names that could reach a shell", () => {
+    const input = { target: linux, report: report(["ollama"]), managers: m("script"), select: ["ollama" as const] };
+    expect(planSetup({ ...input, ollamaModel: "a:1b" }).revision).not.toBe(planSetup({ ...input, ollamaModel: "b:1b" }).revision);
+    expect(() => planSetup({ ...input, ollamaModel: "x; rm -rf ~" })).toThrow();
+  });
+
+  it("without a model the plan is unchanged", () => {
+    const plan = planSetup({ target: linux, report: report(["ollama"]), managers: m("script"), select: ["ollama"] });
+    expect(plan.items[0]!.recipe!.steps).toHaveLength(1);
+  });
+});

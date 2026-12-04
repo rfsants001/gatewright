@@ -137,6 +137,23 @@ export const recipes: Recipe[] = [
     userScope: true, steps: [sh("brew install ollama")], uninstall: [sh("brew uninstall ollama")] },
 ];
 
+/** Ollama tags: name, optional namespace and optional :tag. Anything else never reaches a shell. */
+export const ollamaModelPattern = /^[a-z0-9][a-z0-9._-]{0,60}(?:\/[a-z0-9._-]{1,60})?(?::[a-z0-9._-]{1,60})?$/i;
+
+/** The extra step of the JV-04 plan: download the chosen model once Ollama is there. */
+export function ollamaPullStep(platform: RecipePlatform, model: string): RecipeStep {
+  if (!ollamaModelPattern.test(model)) throw new Error(`Nome de modelo inválido para o Ollama: "${model}".`);
+  const script = `ollama pull ${model}`;
+  return { label: script, shell: platform === "win32" ? "powershell" : "sh", script };
+}
+
+/** Steps an item runs: the recipe's own, plus (ollama only) the model download. */
+export function itemSteps(recipe: Recipe, extra: { model?: string | undefined; modelOnly?: boolean | undefined }): RecipeStep[] {
+  if (!extra.model || recipe.target !== "ollama") return recipe.steps;
+  const pull = ollamaPullStep(recipe.platform, extra.model);
+  return extra.modelOnly ? [pull] : [...recipe.steps, pull];
+}
+
 export function recipeById(id: string): Recipe | undefined {
   return recipes.find((recipe) => recipe.id === id);
 }
