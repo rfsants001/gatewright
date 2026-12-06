@@ -58,3 +58,18 @@ it("keeps cumulative usage once, excludes older events and splits integration al
     model: "unknown",
   });
 });
+
+it("groups cost by plugin, splitting across plugins and keeping legacy journals unattributed", () => {
+  const root = mkdtempSync(join(tmpdir(), "usage-plugins-"));
+  roots.push(root);
+  const journal = openRunJournal(root, "with-plugins").journal;
+  journal.append({ type: "RUN_CONTEXT", at: "2026-11-20T12:00:00Z", payload: { providerId: "claude", integrationIds: [], plugins: ["ecc", "hyperframes"], pluginBriefRevision: "abc", attributionSource: "run-start" } });
+  appendEngineEvent(journal, { kind: "usage", usage: { tokensIn: 10, tokensOut: 2, cacheRead: 0, costUsd: 0.2 } }, "2026-11-20T12:01:00Z");
+  appendEngineEvent(openRunJournal(root, "legacy").journal, { kind: "usage", usage: { tokensIn: 1, tokensOut: 1, cacheRead: 0, costUsd: 0.1 } }, "2026-11-20T12:00:00Z");
+  const result = aggregateUsage(root);
+  const by = (id: string) => result.byAttribution.plugin.find((group) => group.id === id);
+  expect(by("ecc")?.knownSumBrl).toBeCloseTo(0.5 * 0.2 * 5, 5);
+  expect(by("hyperframes")?.knownSumBrl).toBeCloseTo(0.5 * 0.2 * 5, 5);
+  expect(by("unattributed")?.runIds).toEqual(["legacy"]);
+  expect(result.byRun.find((run) => run.runSlug === "with-plugins")?.attribution).toMatchObject({ plugins: ["ecc", "hyperframes"], pluginBriefRevision: "abc" });
+});

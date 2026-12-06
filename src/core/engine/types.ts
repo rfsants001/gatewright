@@ -16,6 +16,10 @@ export interface RunContext {
   integrationIds?: string[];
   attributionSource: "run-start" | "inferred";
   integrationMeaning?: "enabled-context";
+  /** Ids of the plugins whose brief the run received (OR-06); cost can be grouped by them. */
+  plugins?: string[];
+  /** Revision of the plugin brief appended to the run's system prompt. */
+  pluginBriefRevision?: string;
   memorySnapshot?: import("../memory/store.js").MemorySnapshot;
 }
 

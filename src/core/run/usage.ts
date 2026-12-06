@@ -67,7 +67,7 @@ export interface UsageSnapshot {
   totalTokensOut: number;
   totalCacheRead: number;
   totalCostBrl: number | undefined;
-  byAttribution: Record<"agent" | "provider" | "task" | "integration", AttributionUsage[]>;
+  byAttribution: Record<"agent" | "provider" | "task" | "integration" | "plugin", AttributionUsage[]>;
 }
 
 /** Path to the runs directory for a given cwd. */
@@ -156,7 +156,8 @@ export function aggregateUsage(cwd: string, store: ArtifactStore = new FileArtif
       const context = new Journal(store, journalPath).read().find((entry) => entry.type === "RUN_CONTEXT")?.payload as RunContext & { engineId?: string } | undefined;
       if (context) attribution = { ...(context.agentId ? { agentId: context.agentId } : {}),
         providerId: context.providerId ?? context.engineId ?? "unattributed", integrationIds: context.integrationIds ?? [],
-        attributionSource: context.attributionSource ?? "inferred", integrationMeaning: "enabled-context" };
+        attributionSource: context.attributionSource ?? "inferred", integrationMeaning: "enabled-context",
+        ...(context.plugins?.length ? { plugins: context.plugins } : {}), ...(context.pluginBriefRevision ? { pluginBriefRevision: context.pluginBriefRevision } : {}) };
     } catch { /* Legacy or corrupt attribution does not invent a source. */ }
     const sources = new Set<"reported" | "estimated" | "unknown">();
 
@@ -251,12 +252,13 @@ export function aggregateUsage(cwd: string, store: ArtifactStore = new FileArtif
     }
   }
 
-  const dimensions = { agent: new Map<string, AttributionUsage>(), provider: new Map<string, AttributionUsage>(), task: new Map<string, AttributionUsage>(), integration: new Map<string, AttributionUsage>() };
+  const dimensions = { agent: new Map<string, AttributionUsage>(), provider: new Map<string, AttributionUsage>(), task: new Map<string, AttributionUsage>(), integration: new Map<string, AttributionUsage>(), plugin: new Map<string, AttributionUsage>() };
   for (const run of runList) {
     const context = run.attribution;
     const ids = {
       agent: [context?.agentId ?? "unattributed"], provider: [context?.providerId ?? "unattributed"], task: [run.runSlug],
       integration: context?.integrationIds?.length ? [...new Set(context.integrationIds)] : ["unattributed"],
+      plugin: context?.plugins?.length ? [...new Set(context.plugins)] : ["unattributed"],
     };
     for (const dimension of Object.keys(dimensions) as (keyof typeof dimensions)[]) {
       const weight = 1 / ids[dimension].length;

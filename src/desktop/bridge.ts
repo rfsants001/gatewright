@@ -24,6 +24,7 @@ import {
 import { Journal } from "../core/journal/journal.js";
 import { stripQuestions } from "../core/flow/questions.js";
 import { buildSkillsSystemPrompt } from "../core/skills/gate-catalog.js";
+import { buildPluginPrompt } from "../core/plugins/brief.js";
 import { agentSchema, composeAgent, projectAgents, projectSkills, saveAgent, updateAgent, deleteAgent } from "../core/skills/agents.js";
 import { listSkills, skillDetail } from "../core/skills/skills-query.js";
 import { integrationName, managedMcpReady, managedMcpServers } from "../core/integrations/managed-mcp.js";
@@ -665,8 +666,11 @@ export async function serveDesktop(): Promise<void> {
         if (agentId && !agent) throw new Error("O agente não está disponível neste projeto.");
         const basePrompt = agent ? composeAgent(cwd, agent) : method === "flow.start" ? buildSkillsSystemPrompt([...projectSkills(cwd).values()]) : "";
         const memorySnapshot = new MemoryStore(cwd).resolve(memories, { ...(agentId ? { agentId } : {}), basePrompt });
-        const agentPrompt = [basePrompt, memorySnapshot.text].filter(Boolean).join("\n\n");
-        const runContext: RunContext = { ...(agentId ? { agentId } : {}), ...(provider ? { providerId: provider.id } : {}),
+        // Orchestration skill + plugin brief (OR-03a). Added after the memory budget so it never eats it.
+        const pluginPrompt = provider ? { text: "", revision: "", pluginIds: [] } : buildPluginPrompt(cwd); // API providers have no tools to orchestrate
+        const agentPrompt = [basePrompt, memorySnapshot.text, pluginPrompt.text].filter(Boolean).join("\n\n");
+        const runContext: RunContext = { ...(agentId ? { agentId } : {}),
+          ...(pluginPrompt.pluginIds.length ? { plugins: pluginPrompt.pluginIds, pluginBriefRevision: pluginPrompt.revision } : {}), ...(provider ? { providerId: provider.id } : {}),
           integrationIds: provider ? [] : [...new Set([...Object.keys(managedMcpServers(cwd)), ...(config.resolve(cwd).modules ?? []).filter((module) => module.enabled && module.kind !== "mcp").map((module) => module.id)])], attributionSource: "run-start", integrationMeaning: "enabled-context", memorySnapshot };
         if (method === "run") return { runId: start(cwd, adapter, prompt, model, agentPrompt, runContext).id };
         if (provider) throw new Error("Escolha um agente de terminal para executar o fluxo com ferramentas.");

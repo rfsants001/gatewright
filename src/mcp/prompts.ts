@@ -4,6 +4,7 @@
 
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { Skill } from "../core/skills/types.js";
+import { buildPluginPrompt } from "../core/plugins/brief.js";
 
 /** Returns true when a skill is a system-only skill (never expose publicly). */
 function isSystemSkill(skill: Skill): boolean {
@@ -36,4 +37,16 @@ export function registerSkillPrompts(server: McpServer, catalog: { list(): Skill
       }),
     );
   }
+}
+
+/** Prompt `gate.plugins`: orchestration skill + brief of the plugins switched on (OR-03b). Absent when nothing is on. */
+export function registerPluginsPrompt(server: McpServer, cwd: string = process.cwd()): void {
+  server.registerPrompt(
+    "gate.plugins",
+    { description: "How to use the plugins switched on for this project: brief, precedence and project rules." },
+    () => {
+      const { text } = buildPluginPrompt(cwd);
+      return { messages: [{ role: "user" as const, content: { type: "text" as const, text: text || "No plugins are switched on for this project." } }] };
+    },
+  );
 }

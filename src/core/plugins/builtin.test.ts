@@ -48,7 +48,7 @@ async function mcpPrompts(): Promise<string[]> {
   const { prompts } = await client.listPrompts().catch(() => ({ prompts: [] as { name: string }[] }));
   await client.close();
   await server.close();
-  return prompts.map((p) => p.name);
+  return prompts.map((p) => p.name).filter((name) => name !== "gate.plugins");
 }
 
 describe("gatewright-essentials builtin plugin", () => {

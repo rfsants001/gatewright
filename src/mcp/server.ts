@@ -22,8 +22,8 @@ import { loadGateSkills } from "../core/skills/gate-catalog.js";
 import { composeAgent, projectAgents } from "../core/skills/agents.js";
 import { VERSION } from "../core/version.js";
 import { enabledPluginSkills } from "../core/plugins/skills.js";
-import { registerSkillPrompts } from "./prompts.js";
-import { registerUsageResource, registerConfigResource } from "./resources.js";
+import { registerSkillPrompts, registerPluginsPrompt } from "./prompts.js";
+import { registerUsageResource, registerConfigResource, registerPluginsResource, pluginsSnapshot } from "./resources.js";
 import { MemoryStore, memoryInput, memoryRef } from "../core/memory/store.js";
 import { inspectOperation, recoverOperation } from "../core/integrations/recovery.js";
 import { listOperations } from "../core/integrations/operations.js";
@@ -209,6 +209,15 @@ export function createMcpServer(
   // R1: Skills as MCP prompts (gate.<name>) — zero-argument, body = skill markdown.
   // Only skills switched ON for the project (plugins) plus the project's own.
   registerSkillPrompts(server, { list: () => enabledPluginSkills(cwd) }, loadGateSkills(join(cwd, ".gatewright", "skills")));
+
+  // F4: orchestration brief for external hosts — prompt gate.plugins, resource gate://plugins, tool plugins_list.
+  registerPluginsPrompt(server, cwd);
+  registerPluginsResource(server, cwd);
+  server.registerTool(
+    "plugins_list",
+    { description: "List the plugins switched on for this project with their enabled items and the brief revision (read-only).", inputSchema: {} },
+    () => { const { brief: _brief, ...snapshot } = pluginsSnapshot(cwd); return text(snapshot); },
+  );
 
   for (const agent of projectAgents(cwd)) {
     server.registerPrompt(`gate.agent.${agent.id}`, { description: agent.name }, () => ({
