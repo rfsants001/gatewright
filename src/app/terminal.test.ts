@@ -7,6 +7,7 @@ import { dirname } from "node:path";
 import { applyInstall, proposeInstall } from "../core/plugins/install.js";
 import { pluginById } from "../core/plugins/registry.js";
 import { setItemEnabled, setPluginEnabled } from "../core/plugins/state.js";
+import { setPluginPriority } from "../core/plugins/rules.js";
 import { geminiHookAdapter } from "../host/gemini.js";
 import { runHook } from "../host/run-hook.js";
 
@@ -104,8 +105,12 @@ describe("terminal onboarding", () => {
       expect(pre).toHaveLength(2);
       expect(pre[0]!.hooks[0]!.command).toMatch(/\bhook\b/); // gate first
       expect(pre[1]).toMatchObject({ matcher: "Bash", gatewrightPlugin: `${id}/hook:PreToolUse:0` });
-      expect(pre[1]!.hooks[0]!.command).toBe(`node "${pluginById(id)!.root}/pre.js"`);
-      expect(settings().hooks["SessionStart"]![0]!.hooks[0]!.command).toBe("echo start");
+      const root = pluginById(id)!.root;
+      expect(pre[1]!.hooks[0]!.command).toBe(`CLAUDE_PLUGIN_ROOT='${root}' node "${root}/pre.js"`);
+      expect(settings().hooks["SessionStart"]![0]!.hooks[0]!.command).toBe(`CLAUDE_PLUGIN_ROOT='${root}' echo start`);
+      const lines = planTerminal(cwd, "claude-code")[0]!.preview.join("\n");
+      expect(lines).toContain(`hook de plugin ${id}/hook:PreToolUse:0 (após os gates)`);
+      expect(lines).toContain("conflito de hook:");
       expect(planTerminal(cwd, "claude-code")[0]!.action).toBe("noop"); // idempotent
 
       setItemEnabled(cwd, id, "hook:PreToolUse:0", false);
@@ -161,6 +166,96 @@ describe("terminal onboarding", () => {
       expect(read().hooks["BeforeTool"]).toHaveLength(1);
       setItemEnabled(cwd, id, "hook:PreToolUse:0", true);
       expect(planTerminal(cwd, "opencode").map((p) => p.nextContent).join("")).not.toContain("pre.js");
+    });
+  });
+
+  describe("plugin MCP servers", () => {
+    const prev = { home: process.env.GATEWRIGHT_HOME, skills: process.env.GATEWRIGHT_SKILLS_DIR };
+    const base = () => `${cwd}-x`;
+    const mcpPath = () => join(cwd, ".mcp.json");
+    const servers = () => (JSON.parse(readFileSync(mcpPath(), "utf8")) as { mcpServers: Record<string, Record<string, unknown>> }).mcpServers;
+    const reapply = (host: (typeof terminalHosts)[number]) => applyTerminal(cwd, host, planRevision(planTerminal(cwd, host)));
+    async function install(name: string, mcp: Record<string, unknown>): Promise<string> {
+      const dir = join(base(), name);
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, "package.json"), JSON.stringify({ name, version: "1.0.0", license: "MIT" }));
+      writeFileSync(join(dir, ".mcp.json"), JSON.stringify({ mcpServers: mcp }));
+      return applyInstall((await proposeInstall(dir, { allowLocalForTests: true })).revision, { cwd }).id;
+    }
+    beforeEach(() => {
+      process.env.GATEWRIGHT_HOME = join(base(), "home");
+      process.env.GATEWRIGHT_SKILLS_DIR = join(base(), "no-builtin");
+    });
+    afterEach(() => {
+      for (const [k, v] of [["GATEWRIGHT_HOME", prev.home], ["GATEWRIGHT_SKILLS_DIR", prev.skills]] as const) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+      rmSync(base(), { recursive: true, force: true });
+    });
+
+    it("claude-code: writes the enabled plugin server (root resolved, gatewright first), removes it when off", async () => {
+      const id = await install("rea", { rea: { command: "node", args: ["${CLAUDE_PLUGIN_ROOT}/launch.mjs"], env: { R: "${CLAUDE_PLUGIN_ROOT}" } } });
+      setPluginEnabled(cwd, id, true);
+      const plan = planTerminal(cwd, "claude-code")[1]!;
+      expect(plan.preview).toContain("MCP de plugin rea");
+      reapply("claude-code");
+      const root = pluginById(id)!.root;
+      expect(Object.keys(servers())[0]).toBe("gatewright");
+      expect(servers()["rea"]).toEqual({ command: "node", args: [`${root}/launch.mjs`], env: { R: root }, gatewrightPlugin: `${id}/rea` });
+      expect(planTerminal(cwd, "claude-code")[1]!.action).toBe("noop");
+      setItemEnabled(cwd, id, "mcp:rea", false);
+      reapply("claude-code");
+      expect(servers()["rea"]).toBeUndefined();
+      expect(servers()["gatewright"]).toBeDefined();
+    });
+
+    it("never touches a hand-written server with the same name and reports it", async () => {
+      const id = await install("rea", { rea: { command: "node" }, other: { url: "https://x.example/mcp" } });
+      writeFileSync(mcpPath(), JSON.stringify({ mcpServers: { rea: { command: "mine" } } }));
+      setPluginEnabled(cwd, id, true);
+      const plan = planTerminal(cwd, "claude-code")[1]!;
+      expect(plan.preview.join("\n")).toContain("MCP de plugin rea ignorado");
+      reapply("claude-code");
+      expect(servers()["rea"]).toEqual({ command: "mine" });
+      expect(servers()["other"]).toMatchObject({ type: "http", url: "https://x.example/mcp" });
+    });
+
+    it("the higher-priority plugin wins a name clash and the other is reported", async () => {
+      const a = await install("aaa", { dup: { command: "from-a" } });
+      const b = await install("bbb", { dup: { command: "from-b" } });
+      setPluginEnabled(cwd, a, true);
+      setPluginEnabled(cwd, b, true);
+      expect(planTerminal(cwd, "claude-code")[1]!.preview.join("\n")).toContain("MCP de plugin dup (bbb) ignorado: o plugin aaa tem prioridade");
+      setPluginPriority(cwd, b, 5);
+      reapply("claude-code");
+      expect(servers()["dup"]).toMatchObject({ command: "from-b" });
+      expect(planTerminal(cwd, "claude-code")[1]!.preview.join("\n")).toContain("MCP de plugin dup (aaa) ignorado");
+    });
+
+    it("codex: writes the plugin server inside the managed block and drops it when off", async () => {
+      const id = await install("rea", { rea: { command: "node", args: ["${CLAUDE_PLUGIN_ROOT}/x.mjs"], env: { K: "v" } } });
+      setPluginEnabled(cwd, id, true);
+      reapply("codex");
+      const toml = readFileSync(join(cwd, ".codex", "config.toml"), "utf8");
+      const root = pluginById(id)!.root;
+      expect(toml).toContain("[mcp_servers.rea]");
+      expect(toml).toContain(`args = ["${root}/x.mjs"]`);
+      expect(toml).toContain('env = { "K" = "v" }');
+      expect(planTerminal(cwd, "codex")[0]!.preview).toContain("MCP de plugin rea");
+      setPluginEnabled(cwd, id, false);
+      reapply("codex");
+      expect(readFileSync(join(cwd, ".codex", "config.toml"), "utf8")).not.toContain("mcp_servers.rea");
+    });
+
+    it("gemini and opencode carry the plugin server in their own format", async () => {
+      const id = await install("rea", { rea: { command: "node", args: ["a"] }, web: { url: "https://x.example/mcp" } });
+      setPluginEnabled(cwd, id, true);
+      reapply("gemini");
+      const gem = JSON.parse(readFileSync(join(cwd, ".gemini", "settings.json"), "utf8")) as { mcpServers: Record<string, unknown> };
+      expect(gem.mcpServers["web"]).toMatchObject({ httpUrl: "https://x.example/mcp" });
+      expect(gem.mcpServers["rea"]).toMatchObject({ command: "node" });
+      reapply("opencode");
+      const oc = JSON.parse(readFileSync(join(cwd, "opencode.json"), "utf8")) as { mcp: Record<string, unknown> };
+      expect(oc.mcp["rea"]).toMatchObject({ type: "local", command: ["node", "a"] });
+      expect(oc.mcp["web"]).toMatchObject({ type: "remote" });
     });
   });
 });

@@ -1,9 +1,9 @@
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { applyPlan, planHooks, planMcp, type WritePlan } from "../core/init/config-writers.js";
-import { approvedPluginHooks, type ManagedPluginHook } from "../core/plugins/hooks.js";
-import { managedMcpServers, mcpEntry } from "../core/integrations/managed-mcp.js";
+import { applyPlan, mergePluginServers, planHooks, planMcp, type WritePlan } from "../core/init/config-writers.js";
+import { approvedPluginHooks, hookConflicts, type ManagedPluginHook } from "../core/plugins/hooks.js";
+import { managedMcpServers, mcpEntry, pluginMcpEntry, pluginMcpServers, type PluginMcpEntry } from "../core/integrations/managed-mcp.js";
 import { gateHookCommand, gateLauncher, gateRuntimeEnvironment, gateScript, gateServeInvocation } from "../core/init/gate-bin.js";
 
 export const terminalHosts = ["claude-code", "codex", "gemini", "opencode"] as const;
@@ -102,12 +102,42 @@ export function pluginHooksSkipped(cwd: string, host: TerminalHost): ManagedPlug
   return approvedPluginHooks(cwd).filter((h) => !carried.has(h.key + h.pluginId));
 }
 
+/** Preview lines about plugin hooks for a host: carried ones, skipped ones and conflicts. */
+function pluginHookLines(cwd: string, host: TerminalHost): string[] {
+  const label = (h: ManagedPluginHook): string => `${h.pluginId}/${h.key}`;
+  return [
+    ...pluginHooksForHost(cwd, host).map((h) => `hook de plugin ${label(h)} (após os gates)`),
+    ...pluginHooksSkipped(cwd, host).map((h) => `hook de plugin ${label(h)} ignorado: o host ${host} não suporta o evento ${h.event}`),
+    ...hookConflicts(cwd).map((c) => `conflito de hook: ${c.message}`),
+  ];
+}
+
+const withLines = (plan: WritePlan, lines: string[]): WritePlan => (lines.length ? { ...plan, preview: [...plan.preview, ...lines] } : plan);
+
+function tomlString(value: string): string {
+  return JSON.stringify(value);
+}
+
+function codexPluginServer(entry: PluginMcpEntry): string {
+  const { server } = entry;
+  const body = server.type === "http" ? `url = ${tomlString(server.url)}\n`
+    : `command = ${tomlString(server.command)}\nargs = ${JSON.stringify(server.args)}\n${server.env ? `env = { ${Object.entries(server.env).map(([k, v]) => `${JSON.stringify(k)} = ${tomlString(v)}`).join(", ")} }\n` : ""}`;
+  return `# plugin ${entry.pluginId}/${entry.name}\n[mcp_servers.${entry.name}]\n${body}\n`;
+}
+
 export function planTerminal(cwd: string, host: TerminalHost): WritePlan[] {
   const invocation = gateServeInvocation(cwd);
   const pluginHooks = pluginHooksForHost(cwd, host);
   const servers = Object.entries(managedMcpServers(cwd));
+  const plugin = pluginMcpServers(cwd, ["gatewright", ...servers.map(([name]) => name)]);
+  const hookLines = pluginHookLines(cwd, host);
+  const asEntries = (h: "claude-code" | "gemini" | "opencode"): Record<string, unknown> =>
+    Object.fromEntries(plugin.servers.map((e) => [e.name, pluginMcpEntry(e, h)]));
   if (host === "claude-code") {
-    return [planHooks(join(cwd, ".claude", "settings.json"), false, pluginHooks), planMcp(join(cwd, ".mcp.json"), false, cwd, Object.fromEntries(servers.map(([name, server]) => [name, mcpEntry(server)])))];
+    return [
+      withLines(planHooks(join(cwd, ".claude", "settings.json"), false, pluginHooks), hookLines),
+      withLines(planMcp(join(cwd, ".mcp.json"), false, cwd, Object.fromEntries(servers.map(([name, server]) => [name, mcpEntry(server)])), asEntries("claude-code")), plugin.conflicts),
+    ];
   }
   if (host === "codex") {
     const path = join(cwd, ".codex", "config.toml");
@@ -127,10 +157,18 @@ export function planTerminal(cwd: string, host: TerminalHost): WritePlan[] {
         : `command = ${JSON.stringify(server.command)}\nargs = ${JSON.stringify(server.args)}`;
       return `[mcp_servers.${name}]\n${attributes}\n\n`;
     }).join("");
-    const runtimeEnv = invocation.env ? `env = { ELECTRON_RUN_AS_NODE = "1" }\n` : "";
-    const managed = `${start}\n[mcp_servers.gatewright]\ncommand = ${JSON.stringify(invocation.command)}\nargs = ${JSON.stringify(invocation.args)}\nrequired = true\n${runtimeEnv}\n${serverTables}${hookTables}${pluginTables ? `\n${pluginTables}` : ""}${end}\n`;
     const block = /# BEGIN GATEWRIGHT MCP\n[\s\S]*?\n# END GATEWRIGHT MCP\n?/;
     const unmanaged = source.replace(block, "");
+    const codexClashes: string[] = [];
+    const codexPlugin = plugin.servers.filter((e) => {
+      const declared = new RegExp(String.raw`^\s*\[+\s*mcp_servers\s*\.\s*["']?${e.name}(?=["'\s\]])`, "m");
+      if (!declared.test(unmanaged)) return true;
+      codexClashes.push(`MCP de plugin ${e.name} ignorado: já existe um servidor com esse nome na configuração do host.`);
+      return false;
+    });
+    const pluginServerTables = codexPlugin.map(codexPluginServer).join("");
+    const runtimeEnv = invocation.env ? `env = { ELECTRON_RUN_AS_NODE = "1" }\n` : "";
+    const managed = `${start}\n[mcp_servers.gatewright]\ncommand = ${JSON.stringify(invocation.command)}\nargs = ${JSON.stringify(invocation.args)}\nrequired = true\n${runtimeEnv}\n${serverTables}${pluginServerTables}${hookTables}${pluginTables ? `\n${pluginTables}` : ""}${end}\n`;
     if (/^\s*\[+\s*mcp_servers\s*\.\s*["']?gatewright\b/m.test(unmanaged) ||
         /\bgatewright\b\s*=/.test(unmanaged) || /^\s*mcp_servers\s*=/m.test(unmanaged)) {
       throw new Error("Codex já tem uma definição MCP que precisa ser revisada manualmente.");
@@ -140,7 +178,8 @@ export function planTerminal(cwd: string, host: TerminalHost): WritePlan[] {
       if (declared.test(unmanaged)) throw new Error(`Codex já tem um MCP chamado "${name}" fora do bloco gerenciado.`);
     }
     const next = block.test(source) ? source.replace(block, managed) : `${source.trimEnd()}${source.trim() ? "\n\n" : ""}${managed}`;
-    return [writePlan(path, next, "Registrar MCP e hooks no Codex. Revise a confiança do projeto e dos hooks no Codex.")];
+    const lines = [...hookLines, ...codexPlugin.map((e) => `MCP de plugin ${e.name}`), ...plugin.conflicts, ...codexClashes];
+    return [withLines(writePlan(path, next, "Registrar MCP e hooks no Codex. Revise a confiança do projeto e dos hooks no Codex."), lines)];
   }
   if (host === "opencode") {
     const path = join(cwd, "opencode.json");
@@ -149,9 +188,11 @@ export function planTerminal(cwd: string, host: TerminalHost): WritePlan[] {
     const extra = Object.fromEntries(servers.map(([name, server]) => [name, server.type === "http"
       ? { type: "remote", url: server.url, enabled: true }
       : { type: "local", command: [server.command, ...server.args], enabled: true }]));
-    const mcp = mergeEntry(mergeManagedEntries(config.mcp, extra), { gatewright: { type: "local", command: [invocation.command, ...invocation.args], enabled: true, ...(invocation.env ? { environment: invocation.env } : {}) } });
+    const opened = mergePluginServers(mergeEntry(mergeManagedEntries(config.mcp, extra), {}), asEntries("opencode"));
+    const mcp = mergeEntry(opened.servers, { gatewright: { type: "local", command: [invocation.command, ...invocation.args], enabled: true, ...(invocation.env ? { environment: invocation.env } : {}) } });
     return [
-      writePlan(path, JSON.stringify({ ...config, mcp }, null, 2) + "\n", "Registrar o MCP no OpenCode."),
+      withLines(writePlan(path, JSON.stringify({ ...config, mcp }, null, 2) + "\n", "Registrar o MCP no OpenCode."),
+        [...hookLines, ...opened.lines, ...plugin.conflicts, ...opened.skipped]),
       writePlan(join(cwd, ".opencode", "plugin", "gatewright.js"), opencodePluginSource(),
         "Instalar o plugin de hooks do OpenCode (governa eventos de ferramenta via gate)."),
     ];
@@ -160,7 +201,8 @@ export function planTerminal(cwd: string, host: TerminalHost): WritePlan[] {
   const config = readObject(path);
   const extra = Object.fromEntries(servers.map(([name, server]) => [name, server.type === "http"
     ? { httpUrl: server.url } : mcpEntry(server)]));
-  const mcpServers = mergeEntry(mergeManagedEntries(config.mcpServers, extra), { gatewright: invocation });
+  const opened = mergePluginServers(mergeEntry(mergeManagedEntries(config.mcpServers, extra), {}), asEntries("gemini"));
+  const mcpServers = mergeEntry(opened.servers, { gatewright: invocation });
   const hooks = mergeEntry(config.hooks, {});
   const command = gateHookCommand("gemini");
   const isOurs = (name: unknown): boolean => name === "gatewright" || (typeof name === "string" && name.startsWith(GEMINI_PLUGIN_PREFIX));
@@ -178,7 +220,8 @@ export function planTerminal(cwd: string, host: TerminalHost): WritePlan[] {
     }));
     hooks[event] = [...retained, { hooks: [{ type: "command", name: "gatewright", command }] }, ...plugin];
   }
-  return [writePlan(path, JSON.stringify({ ...config, mcpServers, hooks }, null, 2) + "\n", "Registrar MCP e hooks no Gemini CLI.")];
+  return [withLines(writePlan(path, JSON.stringify({ ...config, mcpServers, hooks }, null, 2) + "\n", "Registrar MCP e hooks no Gemini CLI."),
+    [...hookLines, ...opened.lines, ...plugin.conflicts, ...opened.skipped])];
 }
 
 export function planRevision(plans: WritePlan[]): string {

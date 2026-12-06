@@ -118,8 +118,30 @@ export function planHooks(settingsPath: string, force = false, pluginHooks?: Man
   };
 }
 
+const PLUGIN_MCP_KEY = "gatewrightPlugin";
+const isPluginServer = (entry: unknown): boolean =>
+  !!entry && typeof entry === "object" && typeof (entry as Record<string, unknown>)[PLUGIN_MCP_KEY] === "string";
+
+/**
+ * Replaces the plugin-managed entries (marked with gatewrightPlugin) of an MCP server map by
+ * `plugin`. A name already taken by an unmarked (hand-written or managed) entry is left alone and
+ * reported in `skipped`. Authoritative: marked entries no longer in `plugin` are removed.
+ */
+export function mergePluginServers(servers: Record<string, unknown>, plugin: Record<string, unknown>): { servers: Record<string, unknown>; lines: string[]; skipped: string[] } {
+  const kept = Object.fromEntries(Object.entries(servers).filter(([, entry]) => !isPluginServer(entry)));
+  const lines: string[] = [];
+  const skipped: string[] = [];
+  const next = { ...kept };
+  for (const [name, entry] of Object.entries(plugin)) {
+    if (Object.hasOwn(kept, name)) { skipped.push(`MCP de plugin ${name} ignorado: já existe um servidor com esse nome na configuração do host.`); continue; }
+    next[name] = entry;
+    lines.push(`MCP de plugin ${name}`);
+  }
+  return { servers: next, lines, skipped };
+}
+
 /** Ensure a `gatewright` MCP server (`gate serve`) exists in .mcp.json. */
-export function planMcp(mcpPath: string, force = false, cwd?: string, extra: Record<string, unknown> = {}): WritePlan {
+export function planMcp(mcpPath: string, force = false, cwd?: string, extra: Record<string, unknown> = {}, pluginServers: Record<string, unknown> = {}): WritePlan {
   const read = readJson(mcpPath);
   if ("ok" in read && !read.ok) return unparseableNoop(mcpPath, "mcp");
 
@@ -133,23 +155,27 @@ export function planMcp(mcpPath: string, force = false, cwd?: string, extra: Rec
     if (!Object.hasOwn(servers, name)) extraChanged = true;
     servers[name] = entry;
   }
+  const beforePlugin = JSON.stringify(servers);
+  const merged = mergePluginServers(servers, pluginServers);
+  const pluginChanged = JSON.stringify(merged.servers) !== beforePlugin;
   const invocation = gateServeInvocation(cwd);
-  const existing = servers["gatewright"] as { command?: unknown; args?: unknown } | undefined;
+  const existing = merged.servers["gatewright"] as { command?: unknown; args?: unknown } | undefined;
   const matches = existing?.command === invocation.command && JSON.stringify(existing.args) === JSON.stringify(invocation.args);
-  if (matches && !force && !extraChanged) {
-    return { path: mcpPath, action: "noop", summary: "MCP server already registered", preview: ["✓ mcpServers.gatewright present"], nextContent: "" };
+  const pluginNotes = [...merged.lines, ...merged.skipped];
+  if (matches && !force && !extraChanged && !pluginChanged) {
+    return { path: mcpPath, action: "noop", summary: "MCP server already registered", preview: ["✓ mcpServers.gatewright present", ...pluginNotes], nextContent: "" };
   }
-  servers["gatewright"] = invocation;
-  const next = { ...base, mcpServers: servers };
+  const { gatewright: _previous, ...others } = merged.servers;
+  const next = { ...base, mcpServers: { gatewright: invocation, ...others } };
   if (matches && force) {
-    return { path: mcpPath, action: "merge", summary: "re-apply MCP (reset to correct)", preview: ["↻ re-registered gatewright MCP server"], nextContent: serialize(next) };
+    return { path: mcpPath, action: "merge", summary: "re-apply MCP (reset to correct)", preview: ["↻ re-registered gatewright MCP server", ...pluginNotes], nextContent: serialize(next) };
   }
   const action: WriteAction = "absent" in read ? "create" : "merge";
   return {
     path: mcpPath,
     action,
     summary: `${action === "create" ? "create .mcp.json and register" : "register"} gatewright MCP server`,
-    preview: [`+ mcpServers.gatewright → ${invocation.command} … serve`, ...Object.keys(extra).map((name) => `+ mcpServers.${name}`)],
+    preview: [`+ mcpServers.gatewright → ${invocation.command} … serve`, ...Object.keys(extra).map((name) => `+ mcpServers.${name}`), ...pluginNotes],
     nextContent: serialize(next),
   };
 }

@@ -49,6 +49,20 @@ export function resolvePluginRoot(command: string, root: string): string {
   return command.replace(PLACEHOLDER, () => root);
 }
 
+const shellQuote = (value: string): string => `'${value.replace(/'/g, `'\\''`)}'`;
+
+/**
+ * Makes `CLAUDE_PLUGIN_ROOT` visible to a hook command (plugins like ECC read it from the
+ * environment, not from the literal placeholder). POSIX: `CLAUDE_PLUGIN_ROOT='<root>' <cmd>`
+ * (an `export` for compound commands, so it reaches every part); win32: the `set "VAR=..." &&`
+ * form also used for ELECTRON_RUN_AS_NODE in gate-bin.
+ */
+export function withPluginRootEnv(command: string, root: string, platform: NodeJS.Platform = process.platform): string {
+  if (platform === "win32") return `set "CLAUDE_PLUGIN_ROOT=${root.replace(/"/g, "")}" && ${command}`;
+  const compound = /&&|\|\||;|\n/.test(command);
+  return compound ? `export CLAUDE_PLUGIN_ROOT=${shellQuote(root)} && ${command}` : `CLAUDE_PLUGIN_ROOT=${shellQuote(root)} ${command}`;
+}
+
 /** Every hook offered by a plugin (hooks.json, Claude Code format), aligned with detectContent's ids. */
 export function pluginHookSpecs(manifest: PluginManifest): PluginHookSpec[] {
   const file = join(manifest.root, "hooks", "hooks.json");
@@ -127,7 +141,7 @@ export function approvedPluginHooks(cwd: string): ManagedPluginHook[] {
   return approvedSpecs(manifests, states).map(({ spec, manifest }) => ({
     pluginId: spec.pluginId, key: spec.key, event: spec.event,
     ...(spec.matcher !== undefined ? { matcher: spec.matcher } : {}),
-    commands: spec.commands.map((c) => resolvePluginRoot(c, manifest.root)),
+    commands: spec.commands.map((c) => withPluginRootEnv(resolvePluginRoot(c, manifest.root), manifest.root)),
   }));
 }
 

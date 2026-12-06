@@ -2,7 +2,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { approvedPluginHooks, hookConflicts, matchersOverlap, pluginHookSpecs, resolvePluginRoot } from "./hooks.js";
+import { execFileSync } from "node:child_process";
+import { approvedPluginHooks, withPluginRootEnv, hookConflicts, matchersOverlap, pluginHookSpecs, resolvePluginRoot } from "./hooks.js";
 import { applyInstall, proposeInstall } from "./install.js";
 import { pluginById } from "./registry.js";
 import { setItemEnabled, setPluginEnabled } from "./state.js";
@@ -55,7 +56,7 @@ describe("plugin hooks", () => {
     expect(approvedPluginHooks(cwd)).toEqual([]); // never on by itself (PL-08)
     setItemEnabled(cwd, id, "hook:PreToolUse:0", true);
     const root = pluginById(id)!.root;
-    expect(approvedPluginHooks(cwd)).toEqual([{ pluginId: id, key: "hook:PreToolUse:0", event: "PreToolUse", matcher: "Bash", commands: [`node "${root}/a.js"`] }]);
+    expect(approvedPluginHooks(cwd)).toEqual([{ pluginId: id, key: "hook:PreToolUse:0", event: "PreToolUse", matcher: "Bash", commands: [`CLAUDE_PLUGIN_ROOT='${root}' node "${root}/a.js"`] }]);
     setPluginEnabled(cwd, id, false);
     expect(approvedPluginHooks(cwd)).toEqual([]);
     expect(resolvePluginRoot("$CLAUDE_PLUGIN_ROOT/x ${CLAUDE_PLUGIN_ROOT}/y", "/r")).toBe("/r/x /r/y");
@@ -93,5 +94,13 @@ describe("plugin hooks", () => {
     expect(matchersOverlap("Edit|Write", "Write")).toBe(true);
     expect(matchersOverlap("Edit.*", "EditFile")).toBe(true);
     expect(matchersOverlap("Edit", "Bash")).toBe(false);
+  });
+
+  it("sets CLAUDE_PLUGIN_ROOT for the hook command under sh, even with quotes and compound commands", () => {
+    const root = "/tmp/it's a root";
+    for (const cmd of [`sh -c 'printf %s "$CLAUDE_PLUGIN_ROOT"'`, `true && sh -c 'printf %s "$CLAUDE_PLUGIN_ROOT"'`]) {
+      expect(execFileSync("sh", ["-c", withPluginRootEnv(cmd, root, "linux")], { encoding: "utf8", env: { PATH: process.env.PATH ?? "" } })).toBe(root);
+    }
+    expect(withPluginRootEnv("echo", "C:\\p", "win32")).toBe('set "CLAUDE_PLUGIN_ROOT=C:\\p" && echo');
   });
 });
