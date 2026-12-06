@@ -67,9 +67,15 @@ export function createMcpServer(
   });
 
   server.registerTool("project_setup_preview", {
-    description: "Validate requested setup action types before desktop review. This preview never reads project files, stores a plan, grants approval, checks a URL, or applies an action.",
-    inputSchema: { actions: z.array(setupAction).max(8).optional() },
-  }, ({ actions }) => text({
+    description: "Preview a portable setup proposal under the metadata-only scope. The desktop must resolve and approve the actual changes in the target project.",
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    inputSchema: z.strictObject({
+      scope: z.literal("setup-metadata").default("setup-metadata"),
+      actions: z.array(setupAction).max(8).optional(),
+    }),
+  }, ({ scope, actions }) => text({
+    scope,
+    authorization: "desktop-review-required",
     supported: setupAction.options.map((option) => option.shape.kind.value),
     requested: actions?.map(({ kind }) => kind) ?? [],
     next: "Review and approve the actual plan in the Gatewright desktop app.",

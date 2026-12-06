@@ -33,7 +33,15 @@ describe("MCP plugins", () => {
       } });
       expect(reply.isError).not.toBe(true);
       const content = (reply.content as { text: string }[])[0]!.text;
-      expect(JSON.parse(content)).toMatchObject({ requested: ["mcp"] });
+      expect(JSON.parse(content)).toMatchObject({
+        scope: "setup-metadata",
+        authorization: "desktop-review-required",
+        requested: ["mcp"],
+      });
+      for (const args of [{ scope: "project-memory" }, { revision: "review-id" }]) {
+        const rejected = await client.callTool({ name: "project_setup_preview", arguments: args });
+        expect(rejected.isError).toBe(true);
+      }
       expect(content).not.toContain("example.com");
       expect(existsSync(join(cwd, ".gatewright", "project-setup"))).toBe(false);
     } finally { await close(); }
