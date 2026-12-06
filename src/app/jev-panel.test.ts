@@ -7,7 +7,7 @@ import { FileArtifactStore } from "../core/artifact-store/artifact-store.js";
 import { JevConfigStore } from "../core/jev/config-store.js";
 import { withAdvisory } from "../core/jev/advisory.js";
 import { ABSTAIN, type ActionCard } from "../core/jev/types.js";
-import { jevModels, jevSave, jevStatus, jevTest, suggestModel, type JevPanelDeps } from "./jev-panel.js";
+import { jevModels, jevSave, jevStatus, jevTest, sameEndpoint, suggestModel, type JevPanelDeps } from "./jev-panel.js";
 
 const dirs: string[] = [];
 afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
@@ -52,6 +52,19 @@ describe("jev.save (JV-05)", () => {
     const off = jevSave(cwd, { endpoint: "http://127.0.0.1:11434", model: "m", enabled: false }, deps);
     expect(off.enabled).toBe(false);
     expect(deps.projectConfig!.resolve(cwd).modules?.find((module) => module.id === "jev")?.enabled).toBe(false);
+  });
+});
+
+describe("loopback endpoints are the same server", () => {
+  it("treats localhost, 127.0.0.1 and [::1] as one host, ignoring a trailing slash", () => {
+    expect(sameEndpoint("http://localhost:11434", "http://127.0.0.1:11434/")).toBe(true);
+    expect(sameEndpoint("http://[::1]:11434", "http://127.0.0.1:11434")).toBe(true);
+    expect(sameEndpoint("http://localhost:1234", "http://127.0.0.1:1234")).toBe(true);
+  });
+
+  it("keeps different ports and different protocols apart", () => {
+    expect(sameEndpoint("http://localhost:11434", "http://127.0.0.1:1234")).toBe(false);
+    expect(sameEndpoint("https://127.0.0.1:11434", "http://127.0.0.1:11434")).toBe(false);
   });
 });
 

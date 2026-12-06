@@ -8,6 +8,20 @@ const FEATURES = [["proportion-gate", "Gate de proporção"], ["completion", "Co
 export const verdictLabel = { approve: "Aprovaria", discard: "Descartaria", abstain: "Absteve-se" };
 const labelOf = { ollama: "Ollama", lmstudio: "LM Studio" };
 
+// Same rule as sameEndpoint() in src/app/jev-panel.ts (the renderer cannot import that server module):
+// localhost, 127.0.0.1 and [::1] are one server; trailing slash ignored; protocol and port must match.
+const canonicalEndpoint = (value) => {
+  const text = String(value ?? "").trim();
+  try {
+    const url = new URL(text);
+    const loopback = url.hostname === "localhost" || url.hostname === "[::1]" || url.hostname === "::1";
+    return `${url.protocol}//${loopback ? "127.0.0.1" : url.hostname}${url.port ? `:${url.port}` : ""}`;
+  } catch {
+    return text.replace(/\/+$/, "");
+  }
+};
+const sameEndpoint = (a, b) => canonicalEndpoint(a) === canonicalEndpoint(b);
+
 export function jevTestSummary(test) {
   if (!test) return null;
   return test.ok
@@ -49,7 +63,7 @@ export function JevPanel({ cwd, request, onSetup, onChanged, onLastTest, reloadK
     if (keepForm && loaded.current) {
       // After installing/pulling: adopt what is now running instead of keeping the empty draft.
       const first = detected[0];
-      if (adopt && first) { setEndpoint((current) => detected.some((entry) => entry.endpoint === current) ? current : first.endpoint); setModel((current) => current || first.models[0] || ""); }
+      if (adopt && first) { setEndpoint((current) => detected.some((entry) => sameEndpoint(entry.endpoint, current)) ? current : first.endpoint); setModel((current) => current || first.models[0] || ""); }
       return;
     }
     loaded.current = true;
@@ -77,12 +91,14 @@ export function JevPanel({ cwd, request, onSetup, onChanged, onLastTest, reloadK
   }, [cwd, endpoint]);
 
   const detected = status?.detected ?? [];
-  const known = detected.some((entry) => entry.endpoint === endpoint);
-  const endpointValue = customEndpoint || (endpoint && !known) ? OTHER : endpoint;
+  // A saved "localhost" endpoint is the detected 127.0.0.1 server: select that option, keep the typed value as saved.
+  const match = detected.find((entry) => sameEndpoint(entry.endpoint, endpoint));
+  const known = !!match;
+  const endpointValue = customEndpoint || (endpoint && !known) ? OTHER : match?.endpoint ?? endpoint;
   const list = models?.list ?? [];
   const modelKnown = !model || list.some(({ id }) => id === model);
   const otherModel = customModel || !modelKnown;
-  const nothingToRun = !detected.some((entry) => entry.endpoint === endpoint) || (models && !list.length);
+  const nothingToRun = !known || (models && !list.length);
 
   function payload(overrides = {}) {
     const limits = Object.fromEntries(Object.entries(budget).filter(([, value]) => value !== "" && Number.isFinite(Number(value))).map(([key, value]) => [key, Math.max(0, Math.round(Number(value)))]));

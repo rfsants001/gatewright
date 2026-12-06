@@ -22,6 +22,25 @@ import type { Provider } from "./providers.js";
 
 export const JEV_FEATURES = ["proportion-gate", "completion", "quality"] as const;
 
+/**
+ * Loopback hosts name the same server: `localhost`, `127.0.0.1` and `[::1]` collapse to `127.0.0.1`.
+ * Keeps protocol, host and port; drops the path (so a trailing slash does not matter).
+ */
+export function canonicalEndpoint(value: string): string {
+  const text = value.trim();
+  try {
+    const url = new URL(text);
+    const loopback = url.hostname === "localhost" || url.hostname === "[::1]" || url.hostname === "::1";
+    return `${url.protocol}//${loopback ? "127.0.0.1" : url.hostname}${url.port ? `:${url.port}` : ""}`;
+  } catch {
+    return text.replace(/\/+$/, "");
+  }
+}
+
+export function sameEndpoint(a: string, b: string): boolean {
+  return canonicalEndpoint(a) === canonicalEndpoint(b);
+}
+
 export interface JevTestResult {
   ok: boolean;
   at: string;
