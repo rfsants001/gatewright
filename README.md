@@ -314,6 +314,17 @@ gate --help
 
 To run the CLI from TypeScript sources, try `npm run dev -- --help`.
 
+### Plugins: everything is pluggable
+
+Gatewright keeps a lean core (gates, MCP, memory, journal). Skills, agents, commands, MCP servers, rules and hooks come from **plugins** you switch on per project. The 31 curated skills ship as the `gatewright-essentials` plugin.
+
+- **Add a plugin** in **Integrações → Plugins** with one field: a GitHub link (pinned to a commit), `owner/repo@plugin` from a Claude Code plugin marketplace (e.g. `heygen-com/hyperframes@hyperframes`), `npm:<package>` (integrity checked, no install scripts) or a local folder. Known tools need no AI: `graphify`, `rea`. You review the source, license, counts and hooks before anything is installed; plugins are pinned in `plugins.lock`.
+- **Cards with on/off** per project, and per item in **Detalhes** (search, "Ligar só os selecionados" for picking 10 of 300+ skills). Update shows a diff; removal only deletes what the plugin owns.
+- **Hooks never turn on by themselves.** Each plugin hook is approved one by one, after Gatewright shows its commands and conflicts with the gates or other plugins. Approved hooks and plugin MCP servers are written to Claude Code, Codex, Gemini and OpenCode (MCP only) when you reapply the terminal connection, after Gatewright's own entries.
+- **Orchestration.** Every task and Flow gets a brief of what is switched on, with precedence, "use this plugin for…" hints and project rules (`.gatewright/rules/plugins.md`). External hosts read it through the MCP prompt `gate.plugins`, the resource `gate://plugins` and the tool `plugins_list`. Costs can be grouped by plugin.
+
+The design is in [docs/plugins/sdd](docs/plugins/sdd/spec.md); a real acceptance run with ECC, HyperFrames and REA is in [aceite-f6.md](docs/plugins/sdd/aceite-f6.md).
+
 ### Check and set up the environment
 
 Gatewright works with whatever the machine has. A missing tool only turns off the features that need it.

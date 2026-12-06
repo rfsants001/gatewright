@@ -24,21 +24,28 @@
 
 ## F3 — Cards na UI
 
-- [ ] **F3-001** Integrações → Plugins: grade de cards com interruptor acessível (CA-01/02/06). *Done when:* smoke responsivo com 3 cards até 360×640; interruptor por teclado.
-- [ ] **F3-002** Detalhes: conteúdo por tipo com interruptor por item e busca, atualizar, remover (CA-03/04). *Done when:* ligar 10 de 300 skills de fixture reflete no catálogo e no MCP.
-- [ ] **F3-003** "Adicionar plugin" com campo único (link, npm, caminho, nome) usando `known-tools` (CA-05). *Done when:* link do GitHub cai na revisão com contagem.
+- [x] **F3-001** Integrações → Plugins: grade de cards com interruptor acessível (CA-01/02/06). *Done when:* smoke responsivo com 3 cards até 360×640; interruptor por teclado.
+- [x] **F3-002** Detalhes: conteúdo por tipo com interruptor por item e busca, atualizar, remover (CA-03/04). *Done when:* ligar 10 de 300 skills de fixture reflete no catálogo e no MCP.
+- [x] **F3-003** "Adicionar plugin" com campo único (link, npm, caminho, nome) usando `known-tools` (CA-05). *Done when:* link do GitHub cai na revisão com contagem.
+
+  - 06/12: F3 entregue (d9b1ea2 backend, f1fdc0f tela); smoke do Electron no CI cobre os cards e o diálogo de Detalhes.
 
 ## F4 — Orquestração
 
-- [ ] **F4-001** `brief.ts` determinístico com teto e precedência (OR-02/05). *Done when:* mesma entrada gera o mesmo texto; empate resolvido pela regra.
-- [ ] **F4-002** Skill `_system/orchestrate-plugins` + brief no system prompt das execuções (OR-01/03a). *Done when:* execução com 2 plugins ligados recebe o brief; desligado não aparece.
-- [ ] **F4-003** Regras por projeto (`.gatewright/rules/plugins.md` + prioridade no estado), editáveis no card (OR-04). *Done when:* regra "vídeo → HyperFrames" aparece no brief.
-- [ ] **F4-004** MCP `gate.plugins` + `gate://plugins` + `plugins_list`; revisão do brief no journal (OR-03b/06). *Done when:* Claude Code externo lê o brief pelo MCP; custos agrupam por plugin.
+- [x] **F4-001** `brief.ts` determinístico com teto e precedência (OR-02/05). *Done when:* mesma entrada gera o mesmo texto; empate resolvido pela regra.
+- [x] **F4-002** Skill `_system/orchestrate-plugins` + brief no system prompt das execuções (OR-01/03a). *Done when:* execução com 2 plugins ligados recebe o brief; desligado não aparece.
+- [x] **F4-003** Regras por projeto (`.gatewright/rules/plugins.md` + prioridade no estado), editáveis no card (OR-04). *Done when:* regra "vídeo → HyperFrames" aparece no brief.
+- [x] **F4-004** MCP `gate.plugins` + `gate://plugins` + `plugins_list`; revisão do brief no journal (OR-03b/06). *Done when:* Claude Code externo lê o brief pelo MCP; custos agrupam por plugin.
+
+  - 06/12: F4 entregue (df59d7e brief/skill/MCP, 9e3e650 regras e prioridade). Após o aceite, o brief passou a encolher por partes e manter os nomes das skills (8a3f2c5).
 
 ## F5 — Hooks de plugin
 
-- [ ] **F5-001** Aprovação por hook e detecção de conflito com os gates e entre plugins (PL-08). *Done when:* hook do ECC no mesmo evento de um gate aparece como conflito; nada liga sem aprovar.
+- [x] **F5-001** Aprovação por hook e detecção de conflito com os gates e entre plugins (PL-08). *Done when:* hook do ECC no mesmo evento de um gate aparece como conflito; nada liga sem aprovar.
+
+  - 06/12: F5 entregue (44d0fb6). Claude Code testado de verdade aceitando o marcador `gatewrightPlugin` e rodando o hook. Hooks rodam com `CLAUDE_PLUGIN_ROOT` definido (9cd5258). OpenCode não suporta hook de comando.
 
 ## F6 — Aceite
 
-- [ ] **F6-001** Plugar ECC (git), HyperFrames (plugin do Claude Code) e REA (MCP) num projeto real; ligar só parte do ECC; uma tarefa usa a skill que o brief indica. *Done when:* checklist com evidência registrado.
+- [x] **F6-001** Plugar ECC (git), HyperFrames (plugin do Claude Code) e REA (MCP) num projeto real; ligar só parte do ECC; uma tarefa usa a skill que o brief indica. *Done when:* checklist com evidência registrado.
+  - 06/12: aceite real em [aceite-f6.md](aceite-f6.md). Lacunas corrigidas: MCP de plugin chega nos hosts e hooks recebem CLAUDE_PLUGIN_ROOT (9cd5258), brief mantém nomes de skill e ações em lote (8a3f2c5), REA sem IA, marketplace em segundos e limpeza de staging (a07ddef). Ainda pendente: o `update.ts` de marketplace faz fetch completo (lento em repo grande).
