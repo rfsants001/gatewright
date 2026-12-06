@@ -83,3 +83,53 @@ describe("Graphify without a version", () => {
     expect(await recognizedChange("conecte https://github.com/modelcontextprotocol/servers", fakeFetch({}))).toBeUndefined();
   });
 });
+
+describe("npm MCP recipe without AI", () => {
+  const reg = "https://registry.npmjs.org/rea-agents";
+  const packument = {
+    "dist-tags": { latest: "7.0.0" },
+    versions: {
+      "6.0.0": { bin: { rea: "a.mjs" }, dist: { tarball: "https://registry.npmjs.org/rea-agents/-/rea-agents-6.0.0.tgz", integrity: "sha512-x" } },
+      "7.0.0": { bin: { rea: "a.mjs", "rea-agents": "a.mjs" }, dist: { tarball: "https://registry.npmjs.org/rea-agents/-/rea-agents-7.0.0.tgz", integrity: "sha512-x" } },
+    },
+  };
+
+  it("resolves the latest stable from the registry and pins it, taking the bin from the package", async () => {
+    const f = fakeFetch({ [reg]: { status: 200, json: packument } });
+    const r = await resolveRecipe(recipeSchema.parse({ kind: "npm-mcp", package: "rea-agents", args: ["mcp"] }), f);
+    expect(r.change).toEqual({ kind: "npm-mcp", name: "rea-agents", package: "rea-agents@7.0.0", bin: "rea-agents", args: ["mcp"] });
+    expect(r.notes[0]).toMatch(/7\.0\.0.*npm/);
+  });
+
+  it("skips a prerelease tagged latest", async () => {
+    const f = fakeFetch({ [reg]: { status: 200, json: { ...packument, "dist-tags": { latest: "8.0.0-beta.1" }, versions: { ...packument.versions, "8.0.0-beta.1": packument.versions["7.0.0"] } } } });
+    expect((await resolveRecipe({ kind: "npm-mcp", package: "rea-agents" }, f)).change).toMatchObject({ package: "rea-agents@7.0.0" });
+  });
+
+  it("does not call the registry for a complete pinned recipe", async () => {
+    const f = fakeFetch({});
+    const r = await resolveRecipe({ kind: "npm-mcp", name: "x", package: "x-mcp@1.2.3", bin: "x-mcp" }, f);
+    expect(r.change).toMatchObject({ package: "x-mcp@1.2.3" });
+    expect(f.calls).toEqual([]);
+  });
+
+  it("recognizes REA by name as an npm-mcp with args mcp, honouring a typed version", async () => {
+    const f = fakeFetch({ [reg]: { status: 200, json: packument } });
+    const known = await recognizedChange("quero plugar o REA", f);
+    expect(known?.change).toEqual({ kind: "npm-mcp", name: "rea", package: "rea-agents@7.0.0", bin: "rea-agents", args: ["mcp"] });
+    expect(known?.notes[0]).toMatch(/sem IA/);
+    expect((await recognizedChange("rea-agents 6.0.0", fakeFetch({})))?.change).toMatchObject({ package: "rea-agents@6.0.0" });
+  });
+
+  it("leaves explicit npm: plugin input alone", async () => {
+    expect(await recognizedChange("npm:rea-agents", fakeFetch({}))).toBeUndefined();
+  });
+
+  it("accepts the generic npm-mcp:<package>[@version] [args] form", async () => {
+    const f = fakeFetch({ [reg]: { status: 200, json: packument } });
+    const known = await recognizedChange("npm-mcp:rea-agents@^6.0.0 mcp --stdio", f);
+    expect(known?.change).toEqual({ kind: "npm-mcp", name: "rea-agents", package: "rea-agents@6.0.0", bin: "rea", args: ["mcp", "--stdio"] });
+    expect((await recognizedChange("npm-mcp:@scope/pkg@1.0.0", fakeFetch({ "https://registry.npmjs.org/@scope%2fpkg": { status: 200, json: { versions: { "1.0.0": { bin: "x.js", dist: { tarball: "https://r/x.tgz", shasum: "ab" } } } } } })))?.change)
+      .toMatchObject({ name: "pkg", package: "@scope/pkg@1.0.0", bin: "pkg" });
+  });
+});

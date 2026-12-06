@@ -7,17 +7,23 @@
 export type FetchLike = (url: string, init?: { signal?: AbortSignal; headers?: Record<string, string> }) => Promise<{ ok: boolean; status: number; json(): Promise<unknown>; text(): Promise<string> }>;
 
 export interface KnownTool {
-  id: "graphify";
+  id: "graphify" | "rea";
   label: string;
   /** owner/repo on github.com, lowercase. */
   repos: string[];
   /** Words that name it in a request. */
   names: RegExp;
-  pypi: string;
+  /** PyPI package (graphify recipe). */
+  pypi?: string;
+  /** npm MCP server (npm-mcp recipe): the version is resolved from the registry at review time. */
+  npm?: { name: string; package: string; bin: string; args: string[] };
 }
 
 export const knownTools: KnownTool[] = [
   { id: "graphify", label: "Graphify", repos: ["graphify-labs/graphify"], names: /\bgraphifyy?\b/i, pypi: "graphifyy" },
+  // REA ("rea-agents"), same as the owner's `npx -y rea-agents@latest mcp`, but pinned. Its package also ships
+  // .claude-plugin/plugin.json with mcpServers, so installing it as a plugin works too once plugin MCP servers reach hosts.
+  { id: "rea", label: "REA (rea-agents)", repos: [], names: /\brea(?:-agents)?\b/i, npm: { name: "rea", package: "rea-agents", bin: "rea-agents", args: ["mcp"] } },
 ];
 
 const GITHUB = /https?:\/\/(?:www\.)?github\.com\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)/g;

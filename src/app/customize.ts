@@ -12,6 +12,7 @@ import {
   containerMcpUrl, containerRecipe, installContainer, installGitProject, installGraphify, installNpmMcp, npmMcpRecipe,
 } from "./integration-install.js";
 import type { Executor } from "../core/provision/types.js";
+import { resolveNpm, NPM_VERSION_RE, type NpmOptions } from "../core/plugins/sources/npm.js";
 import { latestPypiVersion, recognizeTool, type FetchLike } from "../core/integrations/known-tools.js";
 
 const store = new FileArtifactStore();
@@ -64,26 +65,71 @@ export type Change = z.infer<typeof changeSchema>;
 
 // Structured-input path: the deterministic recipes a GUI form can build directly,
 // bypassing the LLM. A subset of changeSchema, so a built recipe is already a valid Change.
-export const recipeSchema = z.discriminatedUnion("kind", [linkProjectRecipe, graphifyRequest, jevRecipe]);
+// Form/recognition input for an npm MCP server: the package may come without a version (then the newest
+// stable is resolved from the npm registry and pinned), and name/bin are optional (derived from the package).
+const npmMcpRequest = z.object({
+  kind: z.literal("npm-mcp"),
+  package: z.string().regex(/^(?:@[a-z0-9][a-z0-9._~-]*\/)?[a-z0-9][a-z0-9._~-]*(?:@(?:latest|[\^~]?\d+\.\d+\.\d+(?:-[a-z0-9.-]+)?))?$/).max(214),
+  name: npmMcpRecipe.shape.name.optional(),
+  bin: npmMcpRecipe.shape.bin.optional(),
+  args: npmMcpRecipe.shape.args,
+}).strict();
+export const recipeSchema = z.discriminatedUnion("kind", [linkProjectRecipe, graphifyRequest, npmMcpRequest, jevRecipe]);
 export type IntegrationRecipe = z.infer<typeof recipeSchema>;
+
+/** Splits `name@spec` (scoped names keep their leading @). */
+function splitPackage(spec: string): { name: string; version?: string } {
+  const at = spec.lastIndexOf("@");
+  return at > 0 ? { name: spec.slice(0, at), version: spec.slice(at + 1) } : { name: spec };
+}
 
 /**
  * Turn a form recipe into a reviewable Change. A Graphify request without a version gets
- * the newest stable release of graphifyy from PyPI, pinned in the change so the review
- * shows exactly what will install and the install stays reproducible.
+ * the newest stable release of graphifyy from PyPI, and an npm-mcp request without a version
+ * (or with latest / a ^ ~ range) gets the newest matching release from the npm registry; either is
+ * pinned in the change so the review shows exactly what will install and the install stays reproducible.
+ * The bin comes from the package's own metadata when not given.
  */
 export async function resolveRecipe(recipe: IntegrationRecipe, fetchImpl?: FetchLike): Promise<{ change: Change; notes: string[] }> {
+  if (recipe.kind === "npm-mcp") {
+    const { name: pkg, version: asked } = splitPackage(recipe.package);
+    if (asked && NPM_VERSION_RE.test(asked) && recipe.bin && recipe.name) {
+      return { change: npmMcpRecipe.parse({ ...recipe }), notes: [] };
+    }
+    const opts: NpmOptions = fetchImpl ? { fetch: fetchImpl as unknown as typeof fetch } : {};
+    const resolved = await resolveNpm(pkg, asked, opts);
+    const unscoped = pkg.replace(/^@[^/]*\//, "");
+    const bin = recipe.bin ?? (resolved.bins?.includes(unscoped) ? unscoped : resolved.bins?.[0]);
+    if (!bin) throw new Error(`${pkg}@${resolved.version} não declara nenhum executável (bin). Informe o bin.`);
+    const change = npmMcpRecipe.parse({
+      kind: "npm-mcp", name: recipe.name ?? (unscoped.replace(/[^a-z0-9-]+/g, "-").replace(/^[^a-z]+/, "").replace(/-+$/, "").slice(0, 48) || "mcp"),
+      package: `${pkg}@${resolved.version}`, bin, ...(recipe.args ? { args: recipe.args } : {}),
+    });
+    return { change, notes: [`Versão ${resolved.version}: ${asked && asked !== "latest" ? `a mais recente que satisfaz ${asked}` : "a mais recente estável"} de ${pkg} no npm agora. Ela fica fixada nesta instalação.`] };
+  }
   if (recipe.kind !== "graphify" || recipe.version) return { change: recipe as Change, notes: [] };
   const version = await latestPypiVersion("graphifyy", fetchImpl);
   return { change: { kind: "graphify", version }, notes: [`Versão ${version}: a mais recente do graphifyy no PyPI agora. Ela fica fixada nesta instalação.`] };
 }
 
-/** A request that names a tool Gatewright installs without AI (by name or repository link). */
+/**
+ * A request that names a tool Gatewright installs without AI (by name or repository link), or the
+ * generic form `npm-mcp:<package>[@<version>] [args…]` for any npm MCP server.
+ */
 export async function recognizedChange(text: string, fetchImpl?: FetchLike): Promise<{ change: Change; notes: string[] } | undefined> {
+  const generic = /^\s*npm-mcp:(\S+)([^\n]*)/i.exec(text);
+  if (generic) {
+    const args = generic[2]!.trim().split(/\s+/).filter(Boolean);
+    const resolved = await resolveRecipe(recipeSchema.parse({ kind: "npm-mcp", package: generic[1], ...(args.length ? { args } : {}) }), fetchImpl);
+    return { change: resolved.change, notes: ["Receita npm-mcp montada sem IA.", ...resolved.notes] };
+  }
+  if (/^\s*npm:/i.test(text)) return undefined; // explicit plugin source, never a recipe
   const tool = recognizeTool(text);
   if (!tool) return undefined;
   const asked = new RegExp(`${tool.names.source}[^\\n]{0,40}?\\b(\\d+\\.\\d+\\.\\d+)\\b`, "i").exec(text)?.[1];
-  const resolved = await resolveRecipe({ kind: "graphify", ...(asked ? { version: asked } : {}) }, fetchImpl);
+  const resolved = tool.npm
+    ? await resolveRecipe({ kind: "npm-mcp", name: tool.npm.name, package: asked ? `${tool.npm.package}@${asked}` : tool.npm.package, bin: tool.npm.bin, args: tool.npm.args }, fetchImpl)
+    : await resolveRecipe({ kind: "graphify", ...(asked ? { version: asked } : {}) }, fetchImpl);
   return { change: resolved.change, notes: [`Reconhecido: ${tool.label}. A receita é montada sem IA.`, ...resolved.notes] };
 }
 

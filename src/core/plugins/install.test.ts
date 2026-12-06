@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -169,5 +169,109 @@ describe("plugin install", () => {
     expect(slugifyId("@scope/My Plugin!")).toBe("my-plugin");
     expect(slugifyId("123abc")).toBe("p-123abc");
     expect(slugifyId("***")).toBe("plugin");
+  });
+});
+
+describe("sparse marketplace fetch", () => {
+  function marketRepo(): string {
+    const dir = join(tmp, "market-src");
+    mkdirSync(dir, { recursive: true });
+    git(dir, "init", "-q");
+    git(dir, "config", "uploadpack.allowFilter", "true");
+    git(dir, "config", "uploadpack.allowAnySHA1InWant", "true");
+    put(dir, ".claude-plugin/marketplace.json", JSON.stringify({ name: "m", plugins: [{ name: "a", source: "./plugins/a" }, { name: "b", source: "./plugins/b" }] }));
+    put(dir, "plugins/a/skills/sa/SKILL.md", skill("sa"));
+    put(dir, "plugins/a/package.json", JSON.stringify({ name: "a", license: "MIT" }));
+    put(dir, "plugins/b/skills/sb/SKILL.md", skill("sb"));
+    put(dir, "docs/big.txt", "unrelated");
+    git(dir, "add", "-A");
+    git(dir, "commit", "-qm", "m");
+    return dir;
+  }
+  const stagingDirs = (): string[] => readdirSync(process.env.TMPDIR!).filter((n) => n.startsWith("gw-plugin-"));
+  let prevTmp: string | undefined;
+  beforeEach(() => {
+    prevTmp = process.env.TMPDIR;
+    process.env.TMPDIR = join(tmp, "os-tmp"); // isolate staging dirs from parallel tests
+    mkdirSync(process.env.TMPDIR, { recursive: true });
+  });
+  afterEach(() => {
+    if (prevTmp === undefined) delete process.env.TMPDIR;
+    else process.env.TMPDIR = prevTmp;
+  });
+
+  it("answers the 'N plugins' error from the marketplace file alone and leaves no staging dir", async () => {
+    const dir = marketRepo();
+    const before = stagingDirs().length;
+    await expect(proposeInstall(dir, T)).rejects.toThrow(/tem 2 plugins: a, b\. Escolha um com @nome/);
+    expect(stagingDirs().length).toBe(before);
+  });
+
+  it("with a selector fetches only that plugin's folder", async () => {
+    const dir = marketRepo();
+    const { preview, revision } = await proposeInstall(`${dir}@a`, T);
+    expect(preview.source.kind).toBe("claude-plugin");
+    expect(preview.counts.skill).toBe(1);
+    expect(preview.items[0]!.names).toEqual(["sa"]);
+    const { applyInstall: apply } = await import("./install.js");
+    const res = apply(revision, { cwd: project("p"), confirmUnlicensed: true });
+    expect(existsSync(join(res.root, "skills/sa/SKILL.md"))).toBe(true);
+    expect(existsSync(join(res.root, "skills/sb"))).toBe(false);
+    expect(existsSync(join(res.root, "docs"))).toBe(false);
+    expect(existsSync(join(res.root, "plugins"))).toBe(false);
+  });
+
+  it("for a plugin at the marketplace root, skips unrelated folders but keeps root skill folders whole", async () => {
+    const dir = join(tmp, "root-src");
+    mkdirSync(dir, { recursive: true });
+    git(dir, "init", "-q");
+    git(dir, "config", "uploadpack.allowFilter", "true");
+    git(dir, "config", "uploadpack.allowAnySHA1InWant", "true");
+    put(dir, ".claude-plugin/marketplace.json", JSON.stringify({ name: "m", plugins: [{ name: "r", source: "./" }] }));
+    put(dir, "package.json", JSON.stringify({ name: "r", license: "MIT" }));
+    put(dir, "skills/one/SKILL.md", skill("one"));
+    put(dir, "rootskill/SKILL.md", skill("rootskill"));
+    put(dir, "rootskill/references/x.md", "ref");
+    put(dir, "apps/huge/data.bin", "unrelated");
+    git(dir, "add", "-A");
+    git(dir, "commit", "-qm", "r");
+    const { preview, revision } = await proposeInstall(dir, T);
+    expect(preview.counts.skill).toBe(2);
+    const res = applyInstall(revision, { cwd: project("p2") });
+    expect(existsSync(join(res.root, "rootskill/references/x.md"))).toBe(true);
+    expect(existsSync(join(res.root, "apps"))).toBe(false);
+  });
+
+  it("keeps a plain git repo working (whole tree)", async () => {
+    const repo = eccRepo();
+    expect((await proposeInstall(repo.dir, T)).preview.counts).toMatchObject({ skill: 3 });
+  });
+});
+
+describe("stale staging cleanup", () => {
+  it("removes only marked gw-plugin-* dirs older than an hour", async () => {
+    const { sweepStaleStaging, makeStagingDir, STAGING_MARKER } = await import("./install.js");
+    const root = join(tmp, "fake-tmp");
+    mkdirSync(root);
+    const mk = (name: string, marker: boolean, ageMin: number): string => {
+      const d = join(root, name);
+      mkdirSync(d);
+      if (marker) {
+        writeFileSync(join(d, STAGING_MARKER), "x");
+        const t = new Date(Date.now() - ageMin * 60_000);
+        utimesSync(join(d, STAGING_MARKER), t, t);
+      }
+      return d;
+    };
+    const oldMarked = mk("gw-plugin-old", true, 120);
+    const freshMarked = mk("gw-plugin-fresh", true, 5);
+    const oldUnmarked = mk("gw-plugin-theirs", false, 0);
+    const other = mk("other-old", true, 500);
+    expect(sweepStaleStaging({ dir: root })).toBe(1);
+    expect(existsSync(oldMarked)).toBe(false);
+    for (const d of [freshMarked, oldUnmarked, other]) expect(existsSync(d)).toBe(true);
+    const made = makeStagingDir();
+    expect(existsSync(join(made, STAGING_MARKER))).toBe(true);
+    rmSync(made, { recursive: true, force: true });
   });
 });

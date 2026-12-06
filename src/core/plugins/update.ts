@@ -3,14 +3,14 @@
 // removes the old folder only afterwards. Project switches are untouched; new hooks stay off.
 
 import { randomUUID } from "node:crypto";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { cpSync, existsSync, mkdirSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { builtinPlugins } from "./builtin.js";
 import { readPluginMetadata } from "./content.js";
 import { contentHash, lockPath, readLock, upsertLockEntry } from "./lock.js";
 import { pluginRootFor, pluginsRoot } from "./registry.js";
 import { fetchGit, parseGitInput, resolveGit, type GitOptions } from "./sources/git.js";
+import { makeStagingDir } from "./install.js";
 import { splitLocation, stageClaudePlugin } from "./sources/claude-plugin.js";
 import { resolveLocal } from "./sources/local.js";
 import { fetchNpm, latestNpm, resolveNpm, type NpmOptions } from "./sources/npm.js";
@@ -112,7 +112,7 @@ export async function proposeUpdate(id: string, opts: UpdateOptions = {}): Promi
       if (upToDate && oldExists) {
         dir = oldRoot;
       } else {
-        tempDir = mkdtempSync(join(tmpdir(), "gw-plugin-up-"));
+        tempDir = makeStagingDir("gw-plugin-up-");
         dir = join(tempDir, "plugin");
         await fetchNpm(resolved, dir, opts);
       }
@@ -127,7 +127,7 @@ export async function proposeUpdate(id: string, opts: UpdateOptions = {}): Promi
       if (upToDate && oldExists) {
         dir = oldRoot;
       } else {
-        tempDir = mkdtempSync(join(tmpdir(), "gw-plugin-up-"));
+        tempDir = makeStagingDir("gw-plugin-up-");
         dir = join(tempDir, "plugin");
         await fetchGit(base, commit, dir, opts);
         if (claude) {

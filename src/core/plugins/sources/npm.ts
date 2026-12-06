@@ -25,6 +25,8 @@ export interface NpmResolved {
   tarball: string;
   integrity?: string;
   shasum?: string;
+  /** Executables the version declares (`bin`), by name; for MCP recipes. */
+  bins?: string[];
 }
 
 export const isNpmInput = (input: string): boolean => input.trim().startsWith("npm:");
@@ -67,6 +69,10 @@ export function pickVersion(versions: string[], spec: string): string | undefine
     .sort((x, y) => cmpV(y.t, x.t))[0]?.v;
 }
 
+function newestStable(versions: string[]): string | undefined {
+  return versions.filter((v) => NPM_VERSION_RE.test(v) && !v.includes("-")).sort((x, y) => cmpV(triple(y), triple(x)))[0];
+}
+
 async function packument(name: string, opts: NpmOptions): Promise<Record<string, unknown>> {
   const doFetch = opts.fetch ?? fetch;
   const base = (opts.registryUrl ?? DEFAULT_REGISTRY).replace(/\/+$/, "");
@@ -95,6 +101,8 @@ export async function resolveNpm(name: string, spec: string | undefined, opts: N
   if (!spec || spec === "latest") {
     version = obj(doc["dist-tags"])["latest"] as string | undefined;
     if (typeof version !== "string") throw new Error(`O pacote "${name}" não tem a tag latest.`);
+    // `latest` should be stable; if a publisher tagged a prerelease, fall back to the newest stable.
+    if (version.includes("-")) version = newestStable(Object.keys(versions)) ?? version;
   } else {
     version = pickVersion(Object.keys(versions), spec);
     if (!version) throw new Error(`Nenhuma versão de "${name}" satisfaz "${spec}".`);
@@ -106,7 +114,9 @@ export async function resolveNpm(name: string, spec: string | undefined, opts: N
   const integrity = typeof dist["integrity"] === "string" ? dist["integrity"] : undefined;
   const shasum = typeof dist["shasum"] === "string" ? dist["shasum"].toLowerCase() : undefined;
   if (!integrity && !shasum) throw new Error(`${name}@${version} não traz integridade (dist.integrity/shasum); recuso instalar sem verificar.`);
-  return { name, version, tarball, ...(integrity ? { integrity } : {}), ...(shasum ? { shasum } : {}) };
+  const rawBin = obj(versions[version])["bin"];
+  const bins = typeof rawBin === "string" ? [name.replace(/^@[^/]*\//, "")] : Object.keys(obj(rawBin));
+  return { name, version, tarball, ...(integrity ? { integrity } : {}), ...(shasum ? { shasum } : {}), ...(bins.length ? { bins } : {}) };
 }
 
 /** Latest published version (dist-tags.latest), for update checks. */

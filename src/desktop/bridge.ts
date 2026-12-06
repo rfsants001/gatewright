@@ -48,6 +48,7 @@ import { detectCapabilities, type CapabilityReport } from "../core/env/capabilit
 import { availabilityMap, featureCatalog } from "../core/env/features.js";
 import { errorReply, translateGitError } from "../core/env/unavailable.js";
 import { createSetupController } from "./environment-setup.js";
+import { sweepStaleStaging } from "../core/plugins/install.js";
 import { createPluginsBridge } from "./plugins-bridge.js";
 import { listModels } from "../app/models.js";
 import { jevModels, jevSave, jevStatus, jevTest } from "../app/jev-panel.js";
@@ -89,6 +90,8 @@ export async function serveDesktop(): Promise<void> {
   const setup = createSetupController({ send, onFinished: () => { capabilities = undefined; } });
   // Probe once at startup, in the background, so the first snapshot doesn't wait for it.
   capabilities = detectCapabilities();
+  // Remove plugin staging folders left by proposals that were never applied (older than 1 h).
+  try { sweepStaleStaging(); } catch { /* best effort: never block the bridge */ }
 
   function assertProject(value: unknown): string {
     const { cwd } = projectPath.parse(value);
@@ -441,7 +444,7 @@ export async function serveDesktop(): Promise<void> {
       case "terminal.preview": {
         const { host } = hostRequest.parse(params);
         const plans = planTerminal(cwd, host);
-        return { revision: planRevision(plans), changes: plans.map(({ path, action, summary, blocked }) => ({ path, action, summary, blocked })) };
+        return { revision: planRevision(plans), changes: plans.map(({ path, action, summary, blocked, preview }) => ({ path, action, summary, blocked, preview })) };
       }
       case "terminal.test": {
         const { host } = hostRequest.parse(params);

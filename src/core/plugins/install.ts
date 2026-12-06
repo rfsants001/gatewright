@@ -3,15 +3,15 @@
 // preview; `applyInstall` moves it into the registry, writes the lock and turns it on for the project.
 
 import { randomUUID } from "node:crypto";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync } from "node:fs";
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, isAbsolute, join } from "node:path";
 import { builtinPlugins } from "./builtin.js";
 import { detectContent, readPluginMetadata } from "./content.js";
 import { contentHash, lockPath, readLock, upsertLockEntry } from "./lock.js";
 import { installedPlugins, pluginRootFor, pluginsRoot } from "./registry.js";
-import { fetchGit, parseGitInput, resolveGit, type GitOptions } from "./sources/git.js";
-import { parseClaudePluginInput, stageClaudePlugin } from "./sources/claude-plugin.js";
+import { parseGitInput, resolveGit, type GitOptions } from "./sources/git.js";
+import { fetchAndStageGit, parseClaudePluginInput } from "./sources/claude-plugin.js";
 import { resolveLocal } from "./sources/local.js";
 import { fetchNpm, isNpmInput, parseNpmInput, resolveNpm, type NpmOptions } from "./sources/npm.js";
 import { writeSnapshot } from "./snapshot.js";
@@ -54,6 +54,49 @@ interface Staged {
 }
 
 const staged = new Map<string, Staged>();
+
+const STAGING_PREFIX = "gw-plugin-";
+/** Written into every staging dir this code creates, so a sweep never touches someone else's folder. */
+export const STAGING_MARKER = ".gatewright-staging";
+const STALE_MS = 60 * 60_000;
+
+/** A fresh, marked staging dir in the OS temp dir (`prefix` defaults to the propose one). */
+export function makeStagingDir(prefix = STAGING_PREFIX): string {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  writeFileSync(join(dir, STAGING_MARKER), "gatewright plugin staging\n");
+  return dir;
+}
+
+/**
+ * Deletes `gw-plugin-*` staging dirs older than 1 hour (proposals never applied nor cancelled,
+ * e.g. the process died). Only dirs holding our marker file are removed; returns how many.
+ * The desktop bridge may call this once at start.
+ */
+export function sweepStaleStaging(opts: { now?: number; dir?: string; maxAgeMs?: number } = {}): number {
+  const root = opts.dir ?? tmpdir();
+  const limit = (opts.now ?? Date.now()) - (opts.maxAgeMs ?? STALE_MS);
+  let removed = 0;
+  let names: string[];
+  try {
+    names = readdirSync(root);
+  } catch {
+    return 0;
+  }
+  for (const name of names) {
+    if (!name.startsWith(STAGING_PREFIX)) continue;
+    const dir = join(root, name);
+    try {
+      if (!lstatSync(dir).isDirectory()) continue;
+      const marker = lstatSync(join(dir, STAGING_MARKER));
+      if (!marker.isFile() || marker.mtimeMs > limit) continue;
+      rmSync(dir, { recursive: true, force: true });
+      removed++;
+    } catch {
+      // not ours (no marker) or already gone
+    }
+  }
+  return removed;
+}
 
 function discard(entry: Staged): void {
   if (entry.tempDir) rmSync(entry.tempDir, { recursive: true, force: true });
@@ -121,11 +164,12 @@ function isGitInput(input: string, opts: InstallOptions): boolean {
 
 export async function proposeInstall(input: string, opts: InstallOptions = {}): Promise<InstallProposal> {
   sweep();
+  sweepStaleStaging();
   let entry: Staged;
   if (isNpmInput(input)) {
     const { name, spec } = parseNpmInput(input);
     const resolved = await resolveNpm(name, spec, opts);
-    const tempDir = mkdtempSync(join(tmpdir(), "gw-plugin-"));
+    const tempDir = makeStagingDir();
     const dir = join(tempDir, "plugin");
     try {
       await fetchNpm(resolved, dir, opts);
@@ -143,14 +187,12 @@ export async function proposeInstall(input: string, opts: InstallOptions = {}): 
     const { repoInput, plugin } = parseClaudePluginInput(input);
     parseGitInput(repoInput, opts); // fail fast on non-https before touching the network
     const { url, commit, repo } = await resolveGit(repoInput, opts);
-    const tempDir = mkdtempSync(join(tmpdir(), "gw-plugin-"));
-    let dir = join(tempDir, "plugin");
+    const tempDir = makeStagingDir();
     try {
-      await fetchGit(url, commit, dir, opts);
-      // A marketplace (or an explicit @plugin) makes this a claude-plugin; anything else stays plain git.
-      const claude = await stageClaudePlugin(url, commit, plugin, tempDir, opts);
+      // Sparse, blobless fetch: a marketplace (or an explicit @plugin) makes this a claude-plugin
+      // and only the chosen folder is downloaded; anything else stays plain git (whole tree).
+      const { dir, claude } = await fetchAndStageGit(url, commit, plugin, tempDir, opts);
       const source: PluginSource = claude ? claude.source : { kind: "git", location: url, ref: commit };
-      dir = claude ? claude.dir : dir;
       entry = { preview: buildPreview(dir, source, claude?.name ?? repo), dir, tempDir, contentHash: contentHash(dir), expiresAt: Date.now() + TTL_MS };
     } catch (error) {
       rmSync(tempDir, { recursive: true, force: true });

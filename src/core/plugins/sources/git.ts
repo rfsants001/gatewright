@@ -2,8 +2,8 @@
 // (src/app/integration-install.ts): https only, shallow fetch of the commit, no hooks.
 
 import { execFile } from "node:child_process";
-import { mkdirSync, rmSync } from "node:fs";
-import { isAbsolute } from "node:path";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { isAbsolute, join } from "node:path";
 import { pathToFileURL } from "node:url";
 
 const SHA_RE = /^[0-9a-f]{40}$/;
@@ -118,5 +118,70 @@ export async function fetchGit(url: string, commit: string, target: string, opts
   } catch (error) {
     rmSync(target, { recursive: true, force: true });
     throw error;
+  }
+}
+
+const NO_HOOKS = ["-c", "core.hooksPath=.git/no-hooks"];
+
+/** gitignore-style pattern anchored at the repo root for a folder (or file) path. */
+function sparsePattern(path: string, dir: boolean): string {
+  const clean = path.replace(/^\.\/+/, "").replace(/\/+$/, "");
+  if (!clean || clean === ".") return "/*";
+  if (isAbsolute(clean) || clean.split(/[\\/]/).includes("..")) throw new Error(`Caminho inseguro: "${path}".`);
+  return `/${clean.replace(/[*?[\]\\!# ]/g, "\\$&")}${dir ? "/" : ""}`;
+}
+
+/**
+ * A partial (blobless, depth-1) fetch of one pinned commit with sparse checkout: the work tree
+ * only holds the paths asked for, and the rest of the repo is never downloaded. `.git` stays
+ * until `close()`, so more folders can be added afterwards (`add`). Same safe flags as fetchGit.
+ */
+export class SparseGit {
+  private readonly patterns = new Set<string>();
+  private constructor(private readonly target: string, private readonly local: boolean, private readonly commit: string) {}
+
+  static async open(url: string, commit: string, target: string, files: string[], opts: GitOptions = {}): Promise<SparseGit> {
+    if (!SHA_RE.test(commit)) throw new Error("Commit inválido para baixar o plugin.");
+    const local = !!opts.allowLocalForTests && url.startsWith("file://");
+    if (!local && !url.startsWith("https://")) throw new Error("Só aceito links https.");
+    mkdirSync(target, { recursive: true });
+    const repo = new SparseGit(target, local, commit);
+    try {
+      await run(["init", "--template=", "--", target]);
+      await run(["-C", target, "remote", "add", "origin", "--", url]);
+      await run(["-C", target, ...protocolFlags(local), "fetch", "--no-tags", "--depth=1", "--filter=blob:none", "origin", commit]);
+      await run(["-C", target, "config", "core.sparseCheckout", "true"]);
+      files.forEach((f) => repo.patterns.add(sparsePattern(f, false)));
+      repo.writePatterns();
+      await run(["-C", target, ...protocolFlags(local), ...NO_HOOKS, "checkout", "--detach", commit, "--"]);
+      return repo;
+    } catch (error) {
+      rmSync(target, { recursive: true, force: true });
+      throw error;
+    }
+  }
+
+  private writePatterns(): void {
+    mkdirSync(join(this.target, ".git", "info"), { recursive: true });
+    writeFileSync(join(this.target, ".git", "info", "sparse-checkout"), `${[...this.patterns].join("\n")}\n`);
+  }
+
+  /** Raw gitignore-style sparse patterns (last match wins), for plugin layouts that live at the repo root. */
+  async addPatterns(patterns: string[]): Promise<void> {
+    patterns.forEach((p) => this.patterns.add(p));
+    this.writePatterns();
+    await run(["-C", this.target, ...protocolFlags(this.local), ...NO_HOOKS, "read-tree", "-mu", this.commit]);
+  }
+
+  /** Brings the given folders (or "." for everything) into the work tree. */
+  async add(folders: string[]): Promise<void> {
+    folders.forEach((f) => this.patterns.add(sparsePattern(f, true)));
+    this.writePatterns();
+    await run(["-C", this.target, ...protocolFlags(this.local), ...NO_HOOKS, "read-tree", "-mu", this.commit]);
+  }
+
+  /** Drops `.git`, leaving only the checked-out files. */
+  close(): void {
+    rmSync(join(this.target, ".git"), { recursive: true, force: true });
   }
 }

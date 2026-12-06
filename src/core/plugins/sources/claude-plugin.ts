@@ -2,9 +2,9 @@
 // through the safe git path (git.ts); `.claude-plugin/marketplace.json` lists plugins whose
 // `source` is a relative folder (the plugin root) or another git repo (delegated to the git source).
 
-import { cpSync, existsSync, lstatSync, readFileSync, realpathSync, renameSync, rmSync } from "node:fs";
+import { cpSync, existsSync, readdirSync, lstatSync, readFileSync, realpathSync, renameSync, rmSync } from "node:fs";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
-import { fetchGit, parseGitInput, resolveGit, resolveRef, type GitOptions } from "./git.js";
+import { fetchGit, parseGitInput, resolveGit, resolveRef, SparseGit, type GitOptions } from "./git.js";
 
 const SHORTHAND_RE = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
@@ -185,4 +185,61 @@ export async function stageClaudePlugin(url: string, commit: string, selector: s
   rmSync(dir, { recursive: true, force: true });
   const ext = await fetchExternal(picked, dir, opts);
   return { dir, name: picked.name, source: { kind: "git", location: ext.url, ref: ext.commit } };
+}
+
+/** What a plugin rooted at the repo top can hold (see detectContent): its files plus the content folders. */
+const ROOT_PLUGIN_PATTERNS = ["/*", "!/*/", "/.claude-plugin/", "/skills/", "/agents/", "/commands/", "/rules/", "/hooks/", "/*/SKILL.md"];
+
+export interface FetchedGitPlugin {
+  /** Folder with the plugin files (`<tempDir>/plugin`). */
+  dir: string;
+  /** Set when the repo is a marketplace / an explicit plugin was chosen; undefined for a plain git repo. */
+  claude?: StagedClaudePlugin;
+}
+
+/**
+ * Fast path for git and marketplace repos: a blobless, depth-1 fetch of the pinned commit with
+ * sparse checkout. First only `.claude-plugin/marketplace.json` and the root `plugin.json` are
+ * materialized, which is enough to list the plugins or fail with "escolha um com @nome" in
+ * seconds; then only the chosen plugin's folder is downloaded. A repo that is not a marketplace
+ * (or whose plugin is the repo root) is expanded to the whole tree. Same safe git flags as git.ts.
+ */
+export async function fetchAndStageGit(url: string, commit: string, selector: string | undefined, tempDir: string, opts: GitOptions = {}): Promise<FetchedGitPlugin> {
+  const dir = join(tempDir, "plugin");
+  const repo = await SparseGit.open(url, commit, dir, [".claude-plugin/marketplace.json", ".claude-plugin/plugin.json"], opts);
+  try {
+    const whole = async (): Promise<void> => {
+      await repo.add(["."]);
+      repo.close();
+    };
+    const picked = !selector && !hasMarketplace(dir) ? undefined : pickPlugin(dir, selector);
+    if (!picked) {
+      await whole();
+      return { dir };
+    }
+    if (picked.kind === "external") {
+      rmSync(dir, { recursive: true, force: true });
+      const ext = await fetchExternal(picked, dir, opts);
+      return { dir, claude: { dir, name: picked.name, source: { kind: "git", location: ext.url, ref: ext.commit } } };
+    }
+    const claude: StagedClaudePlugin = { dir, name: picked.name, source: { kind: "claude-plugin", location: claudePluginLocation(url, picked.name), ref: commit } };
+    const rel = picked.rel.replace(/^\.\/+/, "").replace(/\/+$/, "");
+    if (isAbsolute(picked.rel) || picked.rel.split(/[\\/]/).includes("..")) throw new Error(`Caminho de plugin inseguro no marketplace: "${picked.rel}".`);
+    if (!rel || rel === ".") {
+      // The plugin is the repo root (monorepos like hyperframes): take only what a plugin can contain,
+      // not docs, apps and packages. Root-level skill folders (<name>/SKILL.md) come along whole.
+      await repo.addPatterns(ROOT_PLUGIN_PATTERNS);
+      const skillDirs = readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory() && existsSync(join(dir, e.name, "SKILL.md"))).map((e) => e.name);
+      if (skillDirs.length) await repo.add(skillDirs);
+      repo.close();
+      return { dir, claude };
+    }
+    await repo.add([rel]);
+    repo.close();
+    extractRelative(tempDir, dir, picked.rel);
+    return { dir, claude };
+  } catch (error) {
+    rmSync(dir, { recursive: true, force: true });
+    throw error;
+  }
 }
