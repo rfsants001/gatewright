@@ -57,6 +57,8 @@ export interface PluginProjectState {
   items?: Partial<Record<ItemKey, boolean>>;
   /** Higher wins when two plugins offer the same kind of thing (orchestration, F4). */
   priority?: number;
+  /** "Tipo de tarefa" this plugin should handle in this project (e.g. "vídeo"); shown in the brief (OR-04). */
+  taskHints?: string[];
 }
 
 /** What an item does when the project hasn't decided: hooks never start on (PL-08). */

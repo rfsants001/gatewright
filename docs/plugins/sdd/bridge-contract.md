@@ -49,6 +49,12 @@ interface PluginDetail {
 | `plugins.update.apply` | `{ cwd, revision, confirmUnlicensed? }` | `{ cards }` |
 | `plugins.remove.propose` | `{ cwd, id }` | `{ revision, preview: RemovePreview }` (remove.ts) |
 | `plugins.remove.apply` | `{ cwd, revision }` | `{ cards }` |
+| `plugins.rules.get` | `{ cwd }` | `{ text, maxChars }`: conteúdo de `.gatewright/rules/plugins.md` (vazio se não existe), `maxChars` = 4000 |
+| `plugins.rules.save` | `{ cwd, text }` | `{ text, maxChars }`; escrita atômica; acima do limite = erro pt-BR "As regras passam do limite…" (F4-003, OR-04) |
+| `plugins.priority.set` | `{ cwd, id, priority }` | `PluginDetail` atualizado. `priority` inteiro de -100 a 100, gravado no estado do plugin; maior vence uma colisão (OR-05) |
+| `plugins.hints.set` | `{ cwd, id, hints: string[] }` | `PluginDetail` atualizado. Dicas "tipo de tarefa → usar este plugin" (ex.: "vídeo"); aparam espaços, sem vazias nem repetidas, no máximo 10, até 60 caracteres cada; aparecem no brief em "Roteamento por tipo de tarefa" |
+
+`PluginDetail` ganha `priority: number` e `hints: string[]` (estado do projeto) para o bloco "Como usar" do diálogo Detalhes.
 
 `needsHostReapply`: true quando a mudança afeta servidores MCP ou hooks de um host já conectado. A tela mostra "Reaplique a conexão do terminal" com link para Integrações → Diagnóstico da conexão.
 

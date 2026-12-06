@@ -12,6 +12,7 @@ import { applyInstall, proposeInstall } from "../core/plugins/install.js";
 import { lockPath, readLock, verifyEntry } from "../core/plugins/lock.js";
 import { applyRemove, proposeRemove } from "../core/plugins/remove.js";
 import { defaultEnabledFor, installedPlugins, pluginById, pluginRootFor } from "../core/plugins/registry.js";
+import { PRIORITY_MAX, PRIORITY_MIN, readPluginRules, setPluginPriority, setPluginTaskHints, writePluginRules } from "../core/plugins/rules.js";
 import { isItemEnabled, pluginStates, setItemEnabled, setPluginEnabled } from "../core/plugins/state.js";
 import { applyUpdate, checkUpdates, proposeUpdate } from "../core/plugins/update.js";
 import { itemKey, type ContentKind, type ItemKey, type PluginManifest, type PluginSource } from "../core/plugins/types.js";
@@ -45,6 +46,9 @@ export interface PluginDetail {
   source: PluginSource;
   items: PluginDetailItem[];
   canRemove: boolean;
+  /** Routing for this project (OR-04): priority and "tipo de tarefa" hints. */
+  priority: number;
+  hints: string[];
 }
 
 export interface PluginsBridgeDeps {
@@ -62,6 +66,7 @@ const revisionParams = cwdOnly.extend({ revision: z.string().min(1), confirmUnli
 export const pluginMethods = [
   "plugins.list", "plugins.updates", "plugins.detail", "plugins.toggle", "plugins.item.toggle", "plugins.propose", "plugins.apply",
   "plugins.update.propose", "plugins.update.apply", "plugins.remove.propose", "plugins.remove.apply",
+  "plugins.rules.get", "plugins.rules.save", "plugins.priority.set", "plugins.hints.set",
 ] as const;
 
 const hasHostContent = (manifest: PluginManifest | undefined): boolean =>
@@ -118,6 +123,8 @@ export function createPluginsBridge(deps: PluginsBridgeDeps) {
         };
       }),
       canRemove: manifest.source.kind !== "builtin",
+      priority: state?.priority ?? 0,
+      hints: state?.taskHints ?? [],
     };
     if (manifest.author !== undefined) out.author = manifest.author;
     return out;
@@ -224,6 +231,20 @@ export function createPluginsBridge(deps: PluginsBridgeDeps) {
         guardBusy("remover um plugin");
         applyRemove(revision, { cwd });
         return { cards: cards(cwd) };
+      }
+      case "plugins.rules.get": return readPluginRules(cwd);
+      case "plugins.rules.save": return writePluginRules(cwd, z.object({ text: z.string() }).parse(params).text);
+      case "plugins.priority.set": {
+        const { id, priority } = idParams.extend({ priority: z.number().int().min(PRIORITY_MIN).max(PRIORITY_MAX) }).parse(params);
+        if (!pluginById(id)) throw new Error("Esse plugin não está instalado.");
+        setPluginPriority(cwd, id, priority, { store: config });
+        return detail(cwd, id);
+      }
+      case "plugins.hints.set": {
+        const { id, hints } = idParams.extend({ hints: z.array(z.string().max(500)).max(50) }).parse(params);
+        if (!pluginById(id)) throw new Error("Esse plugin não está instalado.");
+        setPluginTaskHints(cwd, id, hints, { store: config });
+        return detail(cwd, id);
       }
       default: throw new Error("Ação desconhecida.");
     }

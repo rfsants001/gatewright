@@ -75,6 +75,9 @@ function mergePlugins(base: PluginProjectState[] | undefined, over: PluginProjec
     // Project entry wins; item overrides merge key-wise with the project winning.
     const items = prev?.items || p.items ? { ...prev?.items, ...p.items } : undefined;
     const { items: _items, ...rest } = p;
+    // Routing metadata (F4-003) survives patches that only flip switches.
+    if (prev?.priority !== undefined && rest.priority === undefined) rest.priority = prev.priority;
+    if (prev?.taskHints !== undefined && rest.taskHints === undefined) rest.taskHints = prev.taskHints;
     byId.set(p.id, items ? { ...rest, items } : rest);
   }
   return [...byId.values()];

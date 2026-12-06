@@ -8,13 +8,13 @@ import { bundledGateSkillsRoot, gateSkillsRoot } from "../skills/gate-catalog.js
 import { parseSkill } from "../skills/skill-doc.js";
 import { readPluginMetadata } from "./content.js";
 import { defaultEnabledFor, installedPlugins } from "./registry.js";
+import { PLUGIN_RULES_MAX_CHARS, RULES_FILE as PLUGIN_RULES_FILE, readPluginRules } from "./rules.js";
 import { enabledItems, isPluginEnabled, pluginStates } from "./state.js";
 import { contentKinds, type ContentKind, type PluginItem, type PluginManifest, type PluginProjectState } from "./types.js";
 
 export const BRIEF_MAX_CHARS = 12_000;
-const RULES_MAX_CHARS = 4_000;
 const DESC_MAX = 110;
-export const RULES_FILE = join(".gatewright", "rules", "plugins.md");
+export const RULES_FILE = PLUGIN_RULES_FILE;
 const ORCHESTRATION_SKILL = join("_system", "orchestrate-plugins", "SKILL.md");
 
 /** Kinds listed in the brief. Hooks are runtime behaviour, not something the host picks. */
@@ -44,6 +44,7 @@ export interface EnabledPlugin {
   origin: string;
   builtin: boolean;
   priority: number;
+  hints: string[];
   purpose: string;
   items: PluginItem[];
 }
@@ -95,7 +96,7 @@ export function enabledPlugins(cwd: string, opts: PluginBriefOptions = {}): Enab
     if (items.length === 0) continue;
     out.push({
       id: m.id, label: m.label, origin: originOf(m), builtin: m.source.kind === "builtin",
-      priority: state?.priority ?? 0, purpose: purposeOf(m, items), items,
+      priority: state?.priority ?? 0, hints: state?.taskHints ?? [], purpose: purposeOf(m, items), items,
     });
   }
   return out.sort(byPrecedence);
@@ -138,15 +139,15 @@ function precedenceSection(plugins: EnabledPlugin[]): string[] {
 }
 
 function readRules(cwd: string): string | undefined {
-  const file = join(cwd, RULES_FILE);
-  if (!existsSync(file)) return undefined;
-  try {
-    const text = readFileSync(file, "utf8").replace(/\r\n/g, "\n").trim();
-    if (!text) return undefined;
-    return text.length > RULES_MAX_CHARS ? `${text.slice(0, RULES_MAX_CHARS).trimEnd()}\n[…rules truncated]` : text;
-  } catch {
-    return undefined;
-  }
+  const text = readPluginRules(cwd).text.replace(/\r\n/g, "\n").trim();
+  if (!text) return undefined;
+  return text.length > PLUGIN_RULES_MAX_CHARS ? `${text.slice(0, PLUGIN_RULES_MAX_CHARS).trimEnd()}\n[…rules truncated]` : text;
+}
+
+function hintsSection(plugins: EnabledPlugin[]): string[] {
+  const withHints = plugins.filter((p) => p.hints.length > 0);
+  if (withHints.length === 0) return [];
+  return ["", "## Roteamento por tipo de tarefa", ...withHints.map((p) => `- Use \`${p.id}\` para: ${p.hints.join(", ")}.`)];
 }
 
 function render(plugins: EnabledPlugin[], rules: string | undefined, collapsed: boolean): string {
@@ -156,7 +157,7 @@ function render(plugins: EnabledPlugin[], rules: string | undefined, collapsed: 
     "",
   ];
   for (const p of plugins) lines.push(...pluginSection(p, collapsed), "");
-  lines.push(...precedenceSection(plugins));
+  lines.push(...precedenceSection(plugins), ...hintsSection(plugins));
   if (rules) lines.push("", "## Regras do projeto", rules);
   return lines.join("\n");
 }

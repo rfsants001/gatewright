@@ -157,4 +157,24 @@ describe("plugins bridge", () => {
   it("updates never throws and is empty with nothing installed", async () => {
     await expect(call("plugins.updates")).resolves.toEqual({ updates: [] });
   });
+
+  it("reads and saves the project rules, with the cap", async () => {
+    expect(await call<{ text: string; maxChars: number }>("plugins.rules.get")).toEqual({ text: "", maxChars: 4000 });
+    await call("plugins.rules.save", { text: "vídeo → HyperFrames" });
+    expect((await call<{ text: string }>("plugins.rules.get")).text).toBe("vídeo → HyperFrames");
+    await expect(call("plugins.rules.save", { text: "x".repeat(4001) })).rejects.toThrow(/passam do limite/);
+  });
+
+  it("sets priority and hints and returns them in the detail", async () => {
+    const detail = await call<PluginDetail>("plugins.detail", { id: ESSENTIALS_ID });
+    expect(detail).toMatchObject({ priority: 0, hints: [] });
+    const withPriority = await call<PluginDetail>("plugins.priority.set", { id: ESSENTIALS_ID, priority: 10 });
+    expect(withPriority.priority).toBe(10);
+    const withHints = await call<PluginDetail>("plugins.hints.set", { id: ESSENTIALS_ID, hints: [" vídeo ", "vídeo", "revisão"] });
+    expect(withHints).toMatchObject({ priority: 10, hints: ["vídeo", "revisão"] });
+    await expect(call("plugins.priority.set", { id: ESSENTIALS_ID, priority: 500 })).rejects.toThrow();
+    await expect(call("plugins.hints.set", { id: ESSENTIALS_ID, hints: ["x".repeat(61)] })).rejects.toThrow(/60 caracteres/);
+    await expect(call("plugins.priority.set", { id: "nao-existe", priority: 1 })).rejects.toThrow(/não está instalado/);
+    expect(bridge.handles("plugins.hints.set")).toBe(true);
+  });
 });

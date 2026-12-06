@@ -150,6 +150,98 @@ function DiffList({ title, items, tone }) {
       {items.length > names.length && <li><small>…e mais {items.length - names.length}</small></li>}</ul></div>;
 }
 
+// ── Como usar (OR-04): priority and "tipo de tarefa" hints for this project ──────
+export function UsageBlock({ cwd, detail, request, onSaved }) {
+  const [priority, setPriority] = useState(String(detail.priority ?? 0));
+  const [hints, setHints] = useState(detail.hints ?? []);
+  const [draft, setDraft] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [saved, setSaved] = useState(false);
+  const inputId = useId();
+  const priorityId = useId();
+
+  function addHint(event) {
+    event?.preventDefault();
+    const value = draft.replace(/\s+/g, " ").trim();
+    if (!value) return;
+    if (value.length > 60) return setError("Cada tipo de tarefa tem no máximo 60 caracteres.");
+    if (hints.length >= 10) return setError("No máximo 10 tipos de tarefa por plugin.");
+    setError(""); setSaved(false);
+    if (!hints.includes(value)) setHints([...hints, value]);
+    setDraft("");
+  }
+  async function save() {
+    const number = Number(priority);
+    if (!Number.isInteger(number) || number < -100 || number > 100) return setError("A prioridade deve ser um número inteiro de -100 a 100.");
+    setSaving(true); setError(""); setSaved(false);
+    const pending = draft.trim() && !hints.includes(draft.trim()) ? [...hints, draft.trim()] : hints;
+    const first = await request("plugins.priority.set", { cwd, id: detail.card.id, priority: number });
+    const second = first.ok ? await request("plugins.hints.set", { cwd, id: detail.card.id, hints: pending }) : first;
+    setSaving(false);
+    if (!second.ok) return setError(second.error);
+    setHints(second.data.hints); setDraft(""); setSaved(true);
+    onSaved?.();
+  }
+
+  return <section className="plugin-group" aria-label="Como usar">
+    <h3>Como usar</h3>
+    <div className="form-panel">
+      <label htmlFor={priorityId}>Prioridade (-100 a 100)</label>
+      <input id={priorityId} type="number" min={-100} max={100} step={1} value={priority} onChange={(event) => { setPriority(event.target.value); setSaved(false); }} />
+      <small>Quando dois plugins oferecem a mesma coisa, o de maior prioridade vence. Regra do projeto vem antes.</small>
+      <label htmlFor={inputId}>Usar este plugin para (tipo de tarefa)</label>
+      {hints.length > 0 && <ul className="plugin-badges" aria-label="Tipos de tarefa">
+        {hints.map((hint) => <li key={hint} className="tag">{hint}{" "}
+          <button type="button" className="link-button" aria-label={`Remover ${hint}`} onClick={() => { setHints(hints.filter((h) => h !== hint)); setSaved(false); }}>×</button></li>)}
+      </ul>}
+      <div className="actions">
+        <input id={inputId} value={draft} maxLength={60} placeholder="ex.: vídeo, engenharia reversa" autoComplete="off"
+          onChange={(event) => setDraft(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") addHint(event); }} />
+        <button type="button" disabled={!draft.trim()} onClick={addHint}>Adicionar</button>
+      </div>
+      <small>Até 10 tipos, 60 caracteres cada. Aparecem no brief como "Use este plugin para…".</small>
+    </div>
+    {error && <p className="form-error" role="alert">{error}</p>}
+    {saved && <p className="notice" role="status">Salvo. Vale na próxima tarefa.</p>}
+    <div className="actions"><button type="button" className="primary" disabled={saving} onClick={save}>{saving ? "Salvando…" : "Salvar"}</button></div>
+  </section>;
+}
+
+export function RulesDialog({ cwd, request, onClose, onSaved }) {
+  const [text, setText] = useState(null);
+  const [max, setMax] = useState(4000);
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const areaId = useId();
+  useEffect(() => {
+    let live = true;
+    request("plugins.rules.get", { cwd }).then((result) => {
+      if (!live) return;
+      if (result.ok) { setText(result.data.text); setMax(result.data.maxChars); } else setError(result.error);
+    });
+    return () => { live = false; };
+  }, [cwd]);
+  async function save() {
+    setSaving(true); setError("");
+    const result = await request("plugins.rules.save", { cwd, text });
+    setSaving(false);
+    if (!result.ok) return setError(result.error);
+    onSaved("Regras do projeto salvas.");
+  }
+  const over = text !== null && text.length > max;
+  return <ModalDialog title="Regras do projeto" summary="Texto livre em .gatewright/rules/plugins.md. Entra no brief e vence a prioridade. Ex.: vídeo → HyperFrames." busy={saving} onClose={onClose}
+    actions={<button type="button" className="primary" disabled={saving || text === null || over} onClick={save}>{saving ? "Salvando…" : "Salvar"}</button>}>
+    {error && <p className="form-error" role="alert">{error}</p>}
+    {text === null && !error && <p role="status">Carregando…</p>}
+    {text !== null && <div className="form-panel">
+      <label htmlFor={areaId}>Regras de uso dos plugins</label>
+      <textarea id={areaId} rows={10} value={text} onChange={(event) => setText(event.target.value)} spellCheck={false} />
+      <small role="status" className={over ? "form-error" : undefined}>{text.length} de {max} caracteres</small>
+    </div>}
+  </ModalDialog>;
+}
+
 export function PluginDetailsDialog({ cwd, card, request, onClose, onChanged, onReapply }) {
   const [detail, setDetail] = useState(null);
   const [error, setError] = useState("");
@@ -275,6 +367,7 @@ export function PluginDetailsDialog({ cwd, card, request, onClose, onChanged, on
       </dl>
       {isBuiltin && <p className="notice" role="status">Embutido: só pode ser desligado.</p>}
       {view.updateAvailable && <p className="notice" role="status">Atualização disponível: {view.updateAvailable.current} → {view.updateAvailable.latest}.</p>}
+      <UsageBlock key={view.id} cwd={cwd} detail={detail} request={request} onSaved={() => onChanged?.()} />
       <div className="lib-search">
         <Search size={15} aria-hidden="true" />
         <input type="search" aria-label="Buscar conteúdo do plugin" placeholder="Buscar skill, agente, comando…" value={query} onChange={(event) => setQuery(event.target.value)} />
@@ -387,6 +480,7 @@ export function PluginsPanel({ cwd, request, onChanged }) {
   const [busyId, setBusyId] = useState("");
   const [details, setDetails] = useState(null);
   const [adding, setAdding] = useState(false);
+  const [rulesOpen, setRulesOpen] = useState(false);
   const alive = useRef(true);
   useEffect(() => () => { alive.current = false; }, []);
 
@@ -421,7 +515,7 @@ export function PluginsPanel({ cwd, request, onChanged }) {
   return <section className="surface section" aria-labelledby="plugins-title">
     <header className="panel-heading">
       <div><h2 id="plugins-title">Plugins</h2><p>Skills, agentes, comandos e servidores MCP que o Gatewright oferece a este projeto. Desligado não aparece no catálogo.</p></div>
-      <div className="actions"><button type="button" onClick={() => setAdding(true)}><PackagePlus size={14} aria-hidden="true" />Adicionar plugin</button></div>
+      <div className="actions"><button type="button" onClick={() => setRulesOpen(true)}>Regras do projeto</button><button type="button" onClick={() => setAdding(true)}><PackagePlus size={14} aria-hidden="true" />Adicionar plugin</button></div>
     </header>
     {error && <p role="alert" className="notice">{error}</p>}
     {notice && <p role="status" className="notice">{notice}</p>}
@@ -433,6 +527,7 @@ export function PluginsPanel({ cwd, request, onChanged }) {
     {details && <PluginDetailsDialog cwd={cwd} card={merged.find((card) => card.id === details.id) ?? details} request={request}
       onReapply={reapply} onChanged={replaceCards}
       onClose={(message) => { setDetails(null); if (message) setNotice(message); }} />}
+    {rulesOpen && <RulesDialog cwd={cwd} request={request} onClose={() => setRulesOpen(false)} onSaved={(message) => { setRulesOpen(false); setNotice(message); }} />}
     {adding && <AddPluginDialog cwd={cwd} request={request} onClose={() => setAdding(false)}
       onInstalled={(next, label) => { setAdding(false); setNotice(`${label} instalado.`); replaceCards(next); }}
       onRecipeApplied={(warning) => { setAdding(false); setNotice(warning ?? "Integração aplicada. Teste a conexão para confirmar."); onChanged?.(); void load(); }} />}
