@@ -13,7 +13,7 @@ import { lockPath, readLock, verifyEntry } from "../core/plugins/lock.js";
 import { applyRemove, proposeRemove } from "../core/plugins/remove.js";
 import { defaultEnabledFor, installedPlugins, pluginById, pluginRootFor } from "../core/plugins/registry.js";
 import { PRIORITY_MAX, PRIORITY_MIN, readPluginRules, setPluginPriority, setPluginTaskHints, writePluginRules } from "../core/plugins/rules.js";
-import { isItemEnabled, pluginStates, setItemEnabled, setPluginEnabled } from "../core/plugins/state.js";
+import { isItemEnabled, pluginStates, setItemEnabled, setItemsEnabled, setPluginEnabled } from "../core/plugins/state.js";
 import { applyUpdate, checkUpdates, proposeUpdate } from "../core/plugins/update.js";
 import { itemKey, type ContentKind, type ItemKey, type PluginManifest, type PluginSource } from "../core/plugins/types.js";
 import { describeChange, changeRevision, recognizedChange, type Change } from "../app/customize.js";
@@ -36,9 +36,15 @@ export interface PluginDetailItem {
   conflicts?: PluginItemConflict[];
 }
 
+export type ItemCounts = Partial<Record<ContentKind, number>>;
+
 export type ItemToggleResult =
-  | { detail: PluginDetail; needsHostReapply: boolean }
+  | { item: { key: ItemKey; enabled: boolean }; counts: ItemCounts; needsHostReapply: boolean }
   | { needsApproval: true; hook: PluginHookInfo; conflicts: PluginItemConflict[] };
+
+export type ItemsPreset = "all-off" | "all-on" | "only";
+
+export interface ItemsSetResult { counts: ItemCounts; changed: number; needsHostReapply: boolean }
 
 export interface PluginDetail {
   card: PluginCardView;
@@ -64,7 +70,7 @@ const idParams = cwdOnly.extend({ id: z.string().min(1) });
 const revisionParams = cwdOnly.extend({ revision: z.string().min(1), confirmUnlicensed: z.boolean().optional() });
 
 export const pluginMethods = [
-  "plugins.list", "plugins.updates", "plugins.detail", "plugins.toggle", "plugins.item.toggle", "plugins.propose", "plugins.apply",
+  "plugins.list", "plugins.updates", "plugins.detail", "plugins.toggle", "plugins.item.toggle", "plugins.items.set", "plugins.propose", "plugins.apply",
   "plugins.update.propose", "plugins.update.apply", "plugins.remove.propose", "plugins.remove.apply",
   "plugins.rules.get", "plugins.rules.save", "plugins.priority.set", "plugins.hints.set",
 ] as const;
@@ -171,7 +177,50 @@ export function createPluginsBridge(deps: PluginsBridgeDeps) {
       }
     }
     setItemEnabled(cwd, id, itemKey(item), enabled, { store: config });
-    return { detail: detail(cwd, id), needsHostReapply: item.kind === "mcp" || item.kind === "hook" };
+    return { item: { key: itemKey(item), enabled }, counts: enabledCounts(cwd, manifest), needsHostReapply: item.kind === "mcp" || item.kind === "hook" };
+  }
+
+  /** Enabled items per kind: the light answer that replaces the full detail after a switch. */
+  function enabledCounts(cwd: string, manifest: PluginManifest): ItemCounts {
+    const state = pluginStates(cwd, config).find((s) => s.id === manifest.id);
+    const dflt = defaultEnabledFor(manifest);
+    const counts: ItemCounts = {};
+    for (const item of manifest.content.items) counts[item.kind] = (counts[item.kind] ?? 0) + (isItemEnabled(item, state, dflt) ? 1 : 0);
+    return counts;
+  }
+
+  /** Bulk switch in one config write. Presets never turn a hook on: that only happens through approval. */
+  function itemsSet(cwd: string, id: string, input: { changes?: Record<string, boolean> | undefined; preset?: ItemsPreset | undefined; keys?: string[] | undefined; kind?: ContentKind | undefined }): ItemsSetResult {
+    const manifest = pluginById(id);
+    if (!manifest) throw new Error("Esse plugin não está instalado.");
+    const byKey = new Map(manifest.content.items.map((i) => [itemKey(i), i]));
+    const changes: Record<string, boolean> = {};
+    if (input.changes) {
+      for (const [key, enabled] of Object.entries(input.changes)) {
+        const item = byKey.get(key as ItemKey);
+        if (!item) throw new Error("Esse item não existe neste plugin.");
+        if (item.kind === "hook" && enabled) throw new Error("Hooks só ligam com aprovação, um a um.");
+        changes[key as ItemKey] = enabled;
+      }
+    } else if (input.preset) {
+      const only = new Set(input.keys ?? []);
+      if (input.preset === "only") for (const key of only) if (!byKey.has(key as ItemKey)) throw new Error("Esse item não existe neste plugin.");
+      for (const [key, item] of byKey) {
+        if (input.kind && item.kind !== input.kind) continue;
+        if (input.preset === "all-off") changes[key] = false;
+        else if (item.kind === "hook") continue;
+        else if (input.preset === "all-on") changes[key] = true;
+        else changes[key] = only.has(key);
+      }
+    } else throw new Error("Informe changes ou preset.");
+    const state = pluginStates(cwd, config).find((s) => s.id === id);
+    const dflt = defaultEnabledFor(manifest);
+    const effective = (key: string): boolean => { const item = byKey.get(key as ItemKey); return !!item && isItemEnabled(item, state, dflt); };
+    const keys = Object.keys(changes);
+    const changed = keys.filter((key) => changes[key] !== effective(key)).length;
+    if (keys.length > 0) setItemsEnabled(cwd, id, changes as Record<ItemKey, boolean>, { store: config });
+    const needsHostReapply = keys.some((key) => changes[key] !== effective(key) && (byKey.get(key as ItemKey)?.kind === "mcp" || byKey.get(key as ItemKey)?.kind === "hook"));
+    return { counts: enabledCounts(cwd, manifest), changed, needsHostReapply };
   }
 
   async function propose(cwd: string, input: string) {
@@ -203,6 +252,15 @@ export function createPluginsBridge(deps: PluginsBridgeDeps) {
       case "plugins.item.toggle": {
         const { id, key, enabled, approve } = idParams.extend({ key: z.string().min(1), enabled: z.boolean(), approve: z.boolean().optional() }).parse(params);
         return itemToggle(cwd, id, key, enabled, approve === true);
+      }
+      case "plugins.items.set": {
+        const parsed = idParams.extend({
+          changes: z.record(z.string(), z.boolean()).optional(),
+          preset: z.enum(["all-off", "all-on", "only"]).optional(),
+          keys: z.array(z.string().min(1)).max(5000).optional(),
+          kind: z.enum(["skill", "agent", "command", "mcp", "hook", "rule"]).optional(),
+        }).parse(params);
+        return itemsSet(cwd, parsed.id, parsed);
       }
       case "plugins.propose": return propose(cwd, cwdOnly.extend({ input: z.string().trim().min(1).max(2000) }).parse(params).input);
       case "plugins.apply": {

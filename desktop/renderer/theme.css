@@ -694,6 +694,8 @@ summary { color: var(--accent); cursor: pointer; }
 .plugin-facts dd { margin: 0; overflow-wrap: anywhere; }
 .plugin-group { margin-top: 12px; }
 .plugin-group h3 small { color: var(--muted); }
+.plugin-bulk { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 6px 0; }
+.plugin-bulk small { color: var(--muted); }
 .plugin-items { display: grid; padding: 0; margin: 6px 0; list-style: none; border: 1px solid var(--line); }
 .plugin-items li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 8px; }
 .plugin-items li + li { border-top: 1px solid var(--line); }

@@ -109,18 +109,38 @@ export function HookApprovalDialog({ item, review, busy, error, onClose, onAppro
   </ModalDialog>;
 }
 
-export function ItemGroup({ kind, items, busyKey, onToggle, onApprove }) {
+export function ItemGroup({ kind, items, busyKey, onToggle, onApprove, onBulk, bulkBusy }) {
   const [shown, setShown] = useState(PAGE);
+  const [picking, setPicking] = useState(false);
+  const [picked, setPicked] = useState(() => new Set());
   useEffect(() => { setShown(PAGE); }, [items.length]);
   const visible = items.slice(0, shown);
+  const canBulk = !!onBulk && items.length > 1;
+  const togglePick = (key) => setPicked((current) => { const next = new Set(current); if (next.has(key)) next.delete(key); else next.add(key); return next; });
+  const stopPicking = () => { setPicking(false); setPicked(new Set()); };
+  async function applyPicked() {
+    const ok = await onBulk(kind, "only", [...picked]);
+    if (ok) stopPicking();
+  }
   return <section className="plugin-group" aria-label={KIND_HEADINGS[kind]}>
     <h3>{KIND_HEADINGS[kind]} <small>({items.length})</small></h3>
+    {canBulk && <div className="plugin-bulk" role="group" aria-label={`Ações em lote: ${KIND_HEADINGS[kind]}`}>
+      <button type="button" disabled={bulkBusy || picking} onClick={() => onBulk(kind, "all-off")}>Desligar todos</button>
+      {kind !== "hook" && <button type="button" disabled={bulkBusy || picking} onClick={() => onBulk(kind, "all-on")}>Ligar todos</button>}
+      {kind !== "hook" && !picking && <button type="button" disabled={bulkBusy} onClick={() => setPicking(true)}>Ligar só os selecionados</button>}
+      {picking && <>
+        <small role="status">{picked.size} selecionados (os outros {KIND_HEADINGS[kind].toLowerCase()} desligam)</small>
+        <button type="button" className="primary" disabled={bulkBusy} onClick={applyPicked}>{bulkBusy ? "Aplicando…" : "Aplicar seleção"}</button>
+        <button type="button" disabled={bulkBusy} onClick={stopPicking}>Cancelar</button>
+      </>}
+    </div>}
     <ul className="plugin-items">
       {visible.map((item) => <li key={item.key}>
+        {picking && <input type="checkbox" aria-label={`Selecionar ${item.name}`} checked={picked.has(item.key)} onChange={() => togglePick(item.key)} />}
         <span className="plugin-item-name"><strong>{item.name}</strong>{item.description && <small>{item.description}</small>}</span>
         {kind === "hook"
           ? <HookRow item={item} busy={busyKey === item.key} onToggle={onToggle} onApprove={onApprove} />
-          : <PluginSwitch checked={item.enabled} busy={busyKey === item.key}
+          : <PluginSwitch checked={item.enabled} busy={busyKey === item.key} disabled={picking}
               label={`${item.enabled ? "Desligar" : "Ligar"} ${item.name}`} onChange={(next) => onToggle(item, next)} />}
       </li>)}
     </ul>
@@ -254,6 +274,7 @@ export function PluginDetailsDialog({ cwd, card, request, onClose, onChanged, on
   const [notice, setNotice] = useState("");
   const [approval, setApproval] = useState(null); // { item, review }
   const [approving, setApproving] = useState(false);
+  const [bulkBusy, setBulkBusy] = useState(false);
 
   useEffect(() => {
     let live = true;
@@ -270,9 +291,32 @@ export function PluginDetailsDialog({ cwd, card, request, onClose, onChanged, on
     const result = await request("plugins.item.toggle", { cwd, id: card.id, key: item.key, enabled });
     setBusyKey("");
     if (!result.ok) return setError(result.error);
-    setDetail(result.data.detail);
+    patchItems((list) => list.map((entry) => entry.key === item.key ? { ...entry, enabled: result.data.item.enabled } : entry));
     if (result.data.needsHostReapply) onReapply();
     onChanged();
+  }
+
+  /** Local patch of the loaded detail: the switch answers are light, so no full reload. */
+  function patchItems(update) {
+    setDetail((current) => current ? { ...current, items: update(current.items) } : current);
+  }
+
+  /** Bulk switch of one kind: one call; "only" lists the keys to keep on. Resolves true when applied. */
+  async function bulkSet(kind, preset, keys) {
+    setBulkBusy(true); setError("");
+    const result = await request("plugins.items.set", { cwd, id: card.id, kind, preset, ...(keys ? { keys } : {}) });
+    setBulkBusy(false);
+    if (!result.ok) { setError(result.error); return false; }
+    const keep = new Set(keys ?? []);
+    patchItems((list) => list.map((entry) => {
+      if (entry.kind !== kind) return entry;
+      if (preset === "all-off") return { ...entry, enabled: false };
+      if (entry.kind === "hook") return entry;
+      return { ...entry, enabled: preset === "all-on" ? true : keep.has(entry.key) };
+    }));
+    if (result.data.needsHostReapply) onReapply();
+    onChanged();
+    return true;
   }
 
   async function askApproval(item) {
@@ -281,7 +325,7 @@ export function PluginDetailsDialog({ cwd, card, request, onClose, onChanged, on
     setBusyKey("");
     if (!result.ok) return setError(result.error);
     if (result.data.needsApproval) return setApproval({ item, review: result.data, error: "" });
-    setDetail(result.data.detail); // already approved elsewhere
+    patchItems((list) => list.map((entry) => entry.key === item.key ? { ...entry, enabled: true } : entry)); // already approved elsewhere
     onChanged();
   }
   async function approveHook() {
@@ -290,7 +334,7 @@ export function PluginDetailsDialog({ cwd, card, request, onClose, onChanged, on
     setApproving(false);
     if (!result.ok) return setApproval({ ...approval, error: result.error });
     setApproval(null);
-    setDetail(result.data.detail);
+    patchItems((list) => list.map((entry) => entry.key === approval.item.key ? { ...entry, enabled: true } : entry));
     if (result.data.needsHostReapply) onReapply();
     onChanged();
   }
@@ -353,7 +397,7 @@ export function PluginDetailsDialog({ cwd, card, request, onClose, onChanged, on
     {detail.canRemove && <button type="button" className="danger" disabled={working} onClick={startRemove}>Remover</button>}
   </>;
 
-  return <ModalDialog title={`${view.label}`} summary={view.origin} busy={working || !!busyKey} onClose={() => onClose()} actions={actions}>
+  return <ModalDialog title={`${view.label}`} summary={view.origin} busy={working || bulkBusy || !!busyKey} onClose={() => onClose()} actions={actions}>
     {error && <p className="form-error" role="alert">{error}</p>}
     {notice && <p className="notice" role="status">{notice}</p>}
     {!detail && !error && <p role="status">Carregando…</p>}
@@ -374,7 +418,7 @@ export function PluginDetailsDialog({ cwd, card, request, onClose, onChanged, on
       </div>
       <p className="lib-count" role="status">{matched} de {detail.items.length} itens</p>
       {groups.length === 0 && <p>Nenhum item encontrado.</p>}
-      {groups.map(([kind, list]) => <ItemGroup key={kind} kind={kind} items={list} busyKey={busyKey} onToggle={toggleItem} onApprove={askApproval} />)}
+      {groups.map(([kind, list]) => <ItemGroup key={kind} kind={kind} items={list} busyKey={busyKey} onToggle={toggleItem} onApprove={askApproval} onBulk={bulkSet} bulkBusy={bulkBusy} />)}
     </>}
     {approval && <HookApprovalDialog item={approval.item} review={approval.review} busy={approving} error={approval.error}
       onClose={() => { if (!approving) setApproval(null); }} onApprove={approveHook} />}

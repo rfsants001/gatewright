@@ -22,7 +22,7 @@ const methods = new Set([
   "skill.save", "agent.preview", "agent.save", "agent.update", "agent.delete",
   "skills.list", "skills.detail", "integration.test", "integration.operation.get", "integration.operation.inspect", "integration.operation.recover",
   "customize.propose", "customize.build", "customize.apply",
-  "plugins.list", "plugins.updates", "plugins.detail", "plugins.toggle", "plugins.item.toggle", "plugins.propose", "plugins.apply",
+  "plugins.list", "plugins.updates", "plugins.detail", "plugins.toggle", "plugins.item.toggle", "plugins.items.set", "plugins.propose", "plugins.apply",
   "plugins.update.propose", "plugins.update.apply", "plugins.remove.propose", "plugins.remove.apply",
   "plugins.rules.get", "plugins.rules.save", "plugins.priority.set", "plugins.hints.set", "run", "cancel", "review", "review.decide",
   "flow.start", "flow.answer", "flow.stop", "flow.resume",

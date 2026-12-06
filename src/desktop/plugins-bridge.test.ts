@@ -78,8 +78,11 @@ describe("plugins bridge", () => {
     expect(detail.canRemove).toBe(false);
     const item = detail.items.find((i) => i.kind === "skill")!;
     expect(item.enabled).toBe(true);
-    const res = await call<{ detail: PluginDetail; needsHostReapply: boolean }>("plugins.item.toggle", { id: ESSENTIALS_ID, key: item.key, enabled: false });
-    expect(res.detail.items.find((i) => i.key === item.key)?.enabled).toBe(false);
+    const before = detail.items.filter((i) => i.kind === "skill" && i.enabled).length;
+    const res = await call<{ item: { key: string; enabled: boolean }; counts: { skill?: number }; needsHostReapply: boolean }>("plugins.item.toggle", { id: ESSENTIALS_ID, key: item.key, enabled: false });
+    expect(res.item).toEqual({ key: item.key, enabled: false });
+    expect(res.counts.skill).toBe(before - 1);
+    expect(res).not.toHaveProperty("detail");
     expect(res.needsHostReapply).toBe(false);
     await expect(call("plugins.detail", { id: "jev" })).rejects.toThrow(/Sem detalhes/);
   });
@@ -103,12 +106,14 @@ describe("plugins bridge", () => {
     expect(ask).toMatchObject({ needsApproval: true, hook: { event: "Stop" }, conflicts: [{ kind: "gatewright" }] });
     expect((await call<PluginDetail>("plugins.detail", { id: applied.id })).items.find((i) => i.kind === "hook")!.enabled).toBe(false);
     // approve → on, host needs reapply
-    const on = await call<{ detail: PluginDetail; needsHostReapply: boolean }>("plugins.item.toggle", { id: applied.id, key: hook.key, enabled: true, approve: true });
+    const on = await call<{ item: { enabled: boolean }; counts: { hook?: number }; needsHostReapply: boolean }>("plugins.item.toggle", { id: applied.id, key: hook.key, enabled: true, approve: true });
     expect(on.needsHostReapply).toBe(true);
-    expect(on.detail.items.find((i) => i.kind === "hook")!.enabled).toBe(true);
+    expect(on.item.enabled).toBe(true);
+    expect(on.counts.hook).toBe(1);
     // OFF is always allowed, no approval
-    const off = await call<{ detail: PluginDetail; needsHostReapply: boolean }>("plugins.item.toggle", { id: applied.id, key: hook.key, enabled: false });
-    expect(off.detail.items.find((i) => i.kind === "hook")!.enabled).toBe(false);
+    const off = await call<{ item: { enabled: boolean }; counts: { hook?: number }; needsHostReapply: boolean }>("plugins.item.toggle", { id: applied.id, key: hook.key, enabled: false });
+    expect(off.item.enabled).toBe(false);
+    expect(off.counts.hook).toBe(0);
     expect(off.needsHostReapply).toBe(true);
 
     const mcp = detail.items.find((i) => i.kind === "mcp")!;
@@ -176,5 +181,49 @@ describe("plugins bridge", () => {
     await expect(call("plugins.hints.set", { id: ESSENTIALS_ID, hints: ["x".repeat(61)] })).rejects.toThrow(/60 caracteres/);
     await expect(call("plugins.priority.set", { id: "nao-existe", priority: 1 })).rejects.toThrow(/não está instalado/);
     expect(bridge.handles("plugins.hints.set")).toBe(true);
+  });
+
+  it("bulk presets: one write, 318 skills, hooks never turned on, light response", async () => {
+    const dir = join(tmp, "big-plugin");
+    put(dir, "package.json", JSON.stringify({ name: "big-plugin", version: "1.0.0", license: "MIT" }));
+    for (let n = 0; n < 318; n++) put(dir, `skills/s${n}/SKILL.md`, skill(`s${n}`));
+    put(dir, "hooks/hooks.json", JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: "command", command: "echo x" }] }] } }));
+    put(dir, ".mcp.json", JSON.stringify({ mcpServers: { demo: { command: "node" } } }));
+    const { applied } = await install(dir);
+    const id = applied.id;
+    const detail = await call<PluginDetail>("plugins.detail", { id });
+    const skills = detail.items.filter((i) => i.kind === "skill");
+    expect(skills).toHaveLength(318);
+
+    const t0 = performance.now();
+    const off = await call<{ counts: { skill?: number; mcp?: number; hook?: number }; changed: number; needsHostReapply: boolean }>("plugins.items.set", { id, preset: "all-off", kind: "skill" });
+    const ms = performance.now() - t0;
+    console.log(`[timing] plugins.items.set all-off on 318 skills: ${ms.toFixed(0)} ms`);
+    expect(off.counts.skill).toBe(0);
+    expect(off.counts.mcp).toBe(1);
+    expect(off.changed).toBe(318);
+    expect(off.needsHostReapply).toBe(false);
+    expect(off).not.toHaveProperty("detail");
+
+    const keep = skills.slice(0, 10).map((i) => i.key);
+    const only = await call<{ counts: { skill?: number }; changed: number }>("plugins.items.set", { id, preset: "only", kind: "skill", keys: keep });
+    expect(only.counts.skill).toBe(10);
+    expect(only.changed).toBe(10);
+    const after = await call<PluginDetail>("plugins.detail", { id });
+    expect(after.items.filter((i) => i.kind === "skill" && i.enabled).map((i) => i.key).sort()).toEqual([...keep].sort());
+
+    // presets never switch a hook on; "all-on" and "only" leave it alone
+    const on = await call<{ counts: { skill?: number; hook?: number } }>("plugins.items.set", { id, preset: "all-on" });
+    expect(on.counts.skill).toBe(318);
+    expect(on.counts.hook).toBe(0);
+    const hook = detail.items.find((i) => i.kind === "hook")!;
+    await expect(call("plugins.items.set", { id, changes: { [hook.key]: true } })).rejects.toThrow(/aprovação/);
+    // all-off does turn the mcp off and asks for a host reapply
+    const none = await call<{ counts: { mcp?: number }; needsHostReapply: boolean }>("plugins.items.set", { id, preset: "all-off" });
+    expect(none.counts.mcp).toBe(0);
+    expect(none.needsHostReapply).toBe(true);
+    await expect(call("plugins.items.set", { id })).rejects.toThrow(/changes ou preset/);
+    await expect(call("plugins.items.set", { id, changes: { "skill:nope": true } })).rejects.toThrow(/não existe/);
+    expect(bridge.handles("plugins.items.set")).toBe(true);
   });
 });

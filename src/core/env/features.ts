@@ -55,7 +55,7 @@ export const methodFeature: Record<string, FeatureId> = {
   "provider.save": "integrations", "jev.status": "integrations", "jev.models": "integrations", "jev.save": "integrations", "jev.test": "integrations", "integration.test": "integrations",
   "integration.operation.get": "integrations", "integration.operation.inspect": "integrations", "integration.operation.recover": "integrations",
   "customize.propose": "integrations", "customize.build": "integrations", "customize.apply": "integrations",
-  "plugins.list": "integrations", "plugins.updates": "integrations", "plugins.detail": "integrations", "plugins.toggle": "integrations", "plugins.item.toggle": "integrations", "plugins.propose": "integrations", "plugins.apply": "integrations", "plugins.update.propose": "integrations", "plugins.update.apply": "integrations", "plugins.remove.propose": "integrations", "plugins.remove.apply": "integrations",
+  "plugins.list": "integrations", "plugins.updates": "integrations", "plugins.detail": "integrations", "plugins.toggle": "integrations", "plugins.item.toggle": "integrations", "plugins.items.set": "integrations", "plugins.propose": "integrations", "plugins.apply": "integrations", "plugins.update.propose": "integrations", "plugins.update.apply": "integrations", "plugins.remove.propose": "integrations", "plugins.remove.apply": "integrations",
   "plugins.rules.get": "integrations", "plugins.rules.save": "integrations", "plugins.priority.set": "integrations", "plugins.hints.set": "integrations",
   "terminal.preview": "hooks.host", "terminal.apply": "hooks.host", "terminal.test": "hooks.host",
   run: "task.host", cancel: "task.host", "models.list": "task.host",

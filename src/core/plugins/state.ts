@@ -39,6 +39,16 @@ export function setItemEnabled(cwd: string, id: string, key: ItemKey, enabled: b
   return store.write(scope, { plugins: [{ id, enabled: current?.enabled ?? true, items: { [key]: enabled } }] }, cwd).plugins ?? [];
 }
 
+/** Many item switches in one config write (bulk presets). */
+export function setItemsEnabled(cwd: string, id: string, changes: Record<ItemKey, boolean>, opts: StateOptions = {}): PluginProjectState[] {
+  checkId(id);
+  for (const key of Object.keys(changes)) if (!KEY_RE.test(key)) throw new Error(`Chave de item inválida: "${key}".`);
+  const store = opts.store ?? defaultStore();
+  const scope = opts.scope ?? "project";
+  const current = store.read(scope, cwd).plugins?.find((p) => p.id === id);
+  return store.write(scope, { plugins: [{ id, enabled: current?.enabled ?? true, items: { ...changes } }] }, cwd).plugins ?? [];
+}
+
 export function isPluginEnabled(state: PluginProjectState | undefined, defaultEnabled: boolean): boolean {
   return state ? state.enabled : defaultEnabled;
 }

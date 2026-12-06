@@ -107,17 +107,39 @@ function itemLine(item: PluginItem): string {
   return `  - ${item.name}${desc}`;
 }
 
-function pluginSection(p: EnabledPlugin, collapsed: boolean): string[] {
-  const head = [`### ${p.label} (\`${p.id}\`, ${p.origin}${p.priority ? `, priority ${p.priority}` : ""})`, p.purpose];
-  const lines = [...head];
+/** What the brief still spells out. Each step of the cap loop turns one knob toward counts only. */
+interface Detail {
+  /** 0 = rules with description, 1 = rule titles only, 2 = rules as a count. */
+  rules: 0 | 1 | 2;
+  commands: boolean;
+  agents: boolean;
+  skillDescriptions: boolean;
+  /** Skill names collapse to a count for the last N plugins in precedence order. */
+  skillsCollapsedFor: number;
+  /** Last resort: every group of every plugin is a count. */
+  everything: boolean;
+}
+
+const FULL: Detail = { rules: 0, commands: true, agents: true, skillDescriptions: true, skillsCollapsedFor: 0, everything: false };
+const countLine = (kind: ContentKind, n: number): string => `- ${KIND_LABEL[kind]}: ${n} itens; lista completa em gate.plugins/plugins_list`;
+
+function pluginSection(p: EnabledPlugin, d: Detail, fromEnd: number): string[] {
+  const lines = [`### ${p.label} (\`${p.id}\`, ${p.origin}${p.priority ? `, priority ${p.priority}` : ""})`, p.purpose];
   for (const kind of LISTED_KINDS) {
     const of = p.items.filter((i) => i.kind === kind);
     if (of.length === 0) continue;
-    if (collapsed) lines.push(`- ${KIND_LABEL[kind]}: ${of.length}`);
-    else if (kind === "mcp") lines.push(`- ${KIND_LABEL[kind]}: ${of.map((i) => i.name).join(", ")}`);
-    else lines.push(`- ${KIND_LABEL[kind]}:`, ...of.map(itemLine));
+    const collapsed = d.everything
+      || (kind === "rule" && d.rules === 2)
+      || (kind === "command" && !d.commands)
+      || (kind === "agent" && !d.agents)
+      || (kind === "skill" && fromEnd < d.skillsCollapsedFor);
+    if (kind === "mcp" && !d.everything) lines.push(`- ${KIND_LABEL[kind]}: ${of.map((i) => i.name).join(", ")}`);
+    else if (collapsed) lines.push(countLine(kind, of.length));
+    else {
+      const bare = (kind === "rule" && d.rules === 1) || (kind === "skill" && !d.skillDescriptions);
+      lines.push(`- ${KIND_LABEL[kind]}:`, ...of.map((i) => (bare ? `  - ${i.name}` : itemLine(i))));
+    }
   }
-  if (collapsed) lines.push(`${p.items.length} items; use the MCP \`gate.plugins\` (tool \`plugins_list\`) for the full list.`);
   return lines;
 }
 
@@ -150,16 +172,29 @@ function hintsSection(plugins: EnabledPlugin[]): string[] {
   return ["", "## Roteamento por tipo de tarefa", ...withHints.map((p) => `- Use \`${p.id}\` para: ${p.hints.join(", ")}.`)];
 }
 
-function render(plugins: EnabledPlugin[], rules: string | undefined, collapsed: boolean): string {
+function render(plugins: EnabledPlugin[], rules: string | undefined, d: Detail): string {
   const lines = [
     "## Plugin brief",
-    "These plugins are switched on for this project. Only the items listed here are available. Gatewright gates (secret-guard, plan-gate, proportion) still apply on top of any plugin.",
+    "These plugins are switched on for this project. Only the items listed here are available. Gatewright gates (secret-guard, plan-gate, proportion) still apply on top of any plugin. MCP servers listed here are reachable only when the host connection is applied (Integrações → Diagnóstico da conexão).",
     "",
   ];
-  for (const p of plugins) lines.push(...pluginSection(p, collapsed), "");
+  plugins.forEach((p, i) => lines.push(...pluginSection(p, d, plugins.length - 1 - i), ""));
   lines.push(...precedenceSection(plugins), ...hintsSection(plugins));
   if (rules) lines.push("", "## Regras do projeto", rules);
   return lines.join("\n");
+}
+
+/** Detail levels from fullest to leanest: least useful for routing goes first, top plugins' skill names last. */
+function* detailSteps(pluginCount: number): Generator<Detail> {
+  let d = { ...FULL };
+  yield d;
+  d = { ...d, rules: 1 }; yield d;
+  d = { ...d, rules: 2 }; yield d;
+  d = { ...d, commands: false }; yield d;
+  d = { ...d, agents: false }; yield d;
+  d = { ...d, skillDescriptions: false }; yield d;
+  for (let n = 1; n <= pluginCount - 1; n++) yield { ...d, skillsCollapsedFor: n };
+  yield { ...d, skillsCollapsedFor: pluginCount, everything: true };
 }
 
 export const briefRevision = (text: string): string => createHash("sha256").update(text).digest("hex").slice(0, 16);
@@ -171,8 +206,11 @@ export function buildPluginBrief(cwd: string, opts: PluginBriefOptions = {}): Pl
   if (plugins.length === 0) return { text: "", revision: briefRevision(""), plugins: [] };
   const rules = readRules(cwd);
   const max = opts.maxChars ?? BRIEF_MAX_CHARS;
-  let text = render(plugins, rules, false);
-  if (text.length > max) text = render(plugins, rules, true);
+  let text = "";
+  for (const step of detailSteps(plugins.length)) {
+    text = render(plugins, rules, step);
+    if (text.length <= max) break;
+  }
   return { text, revision: briefRevision(text), plugins: summary };
 }
 

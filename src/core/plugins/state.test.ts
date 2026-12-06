@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { FileArtifactStore } from "../artifact-store/artifact-store.js";
 import { ConfigStore } from "../config/config-store.js";
-import { enabledItems, isItemEnabled, isPluginEnabled, pluginStates, setItemEnabled, setPluginEnabled } from "./state.js";
+import { enabledItems, isItemEnabled, isPluginEnabled, pluginStates, setItemEnabled, setItemsEnabled, setPluginEnabled } from "./state.js";
 import type { PluginItem, PluginManifest } from "./types.js";
 
 let dir: string;
@@ -99,5 +99,12 @@ describe("plugin state", () => {
     expect(() => setPluginEnabled(dir, "Bad Id", true, { store })).toThrow(/inválido/);
     expect(() => setItemEnabled(dir, "demo", "skill:" as never, true, { store })).toThrow(/inválida/);
     expect(() => setItemEnabled(dir, "demo", "nope:x" as never, true, { store })).toThrow(/inválida/);
+  });
+
+  it("sets many item switches in one write and rejects bad keys", () => {
+    setItemsEnabled(dir, "demo", { "skill:review": false, "hook:pre:0": false }, { store });
+    const state = pluginStates(dir, store).find((p) => p.id === "demo");
+    expect(state?.items).toEqual({ "skill:review": false, "hook:pre:0": false });
+    expect(() => setItemsEnabled(dir, "demo", { "bad key": true } as never, { store })).toThrow(/inválida/);
   });
 });

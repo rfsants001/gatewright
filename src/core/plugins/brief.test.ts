@@ -54,15 +54,40 @@ describe("buildPluginBrief", () => {
     expect(enabledPlugins("/p", { manifests: [core, b], states: on("core", "beta"), defaults: off }).map((p) => p.id)).toEqual(["beta", "core"]);
   });
 
-  it("collapses to counts past the cap", () => {
-    const big = manifest("big", Array.from({ length: 200 }, (_, i) => ({ name: `skill-${i}`, description: "d".repeat(80) })));
-    const full = buildPluginBrief("/p", { manifests: [big], states: on("big"), defaults: off, maxChars: 1_000_000 });
-    const capped = buildPluginBrief("/p", { manifests: [big], states: on("big"), defaults: off, maxChars: 12_000 });
-    expect(full.text.length).toBeGreaterThan(12_000);
-    expect(capped.text.length).toBeLessThan(12_000);
-    expect(capped.text).toContain("Skills: 200");
-    expect(capped.text).toContain("gate.plugins");
-    expect(capped.text).not.toContain("skill-7 ");
+  it("collapses gradually: names of top plugins survive the cap", () => {
+    const d = "d".repeat(100);
+    const big = manifest("big", [
+      ...Array.from({ length: 10 }, (_, i) => ({ name: `big-skill-${i}`, description: d })),
+      ...Array.from({ length: 72 }, (_, i) => ({ kind: "agent", name: `agent-${i}`, description: d }) as Partial<PluginItem>),
+      ...Array.from({ length: 99 }, (_, i) => ({ kind: "command", name: `cmd-${i}`, description: d }) as Partial<PluginItem>),
+      ...Array.from({ length: 122 }, (_, i) => ({ kind: "rule", name: `rule-${i}`, description: d }) as Partial<PluginItem>),
+    ]);
+    const other = manifest("other", Array.from({ length: 9 }, (_, i) => ({ name: `other-skill-${i}`, description: d })));
+    const opts = { manifests: [big, other], states: [{ id: "big", enabled: true, priority: 5 }, { id: "other", enabled: true }], defaults: off };
+    const full = buildPluginBrief("/p", { ...opts, maxChars: 1_000_000 });
+    expect(full.text.length).toBeGreaterThan(30_000);
+    const capped = buildPluginBrief("/p", opts);
+    expect(capped.text.length).toBeLessThanOrEqual(12_000);
+    for (let i = 0; i < 10; i++) expect(capped.text).toContain(`big-skill-${i}`);
+    for (let i = 0; i < 9; i++) expect(capped.text).toContain(`other-skill-${i}`);
+    expect(capped.text).toContain("Rules: 122 itens; lista completa em gate.plugins/plugins_list");
+    expect(capped.text).toContain("Commands: 99 itens");
+    expect(capped.text).toContain("## Precedência");
+    expect(capped.text).toContain("MCP servers listed here are reachable only when the host connection is applied");
+    expect(buildPluginBrief("/p", opts).text).toBe(capped.text);
+    expect(buildPluginBrief("/p", { ...opts, manifests: [other, big] }).revision).toBe(capped.revision);
+  });
+
+  it("collapses skill names of the lowest-precedence plugin first, then everything", () => {
+    const mk = (id: string) => manifest(id, Array.from({ length: 60 }, (_, i) => ({ name: `${id}-s${i}`, description: "d" })));
+    const states = [{ id: "hi", enabled: true, priority: 9 }, { id: "lo", enabled: true }];
+    const mid = buildPluginBrief("/p", { manifests: [mk("hi"), mk("lo")], states, defaults: off, maxChars: 1_700 });
+    expect(mid.text).toContain("hi-s59");
+    expect(mid.text).not.toContain("lo-s0\n");
+    expect(mid.text).toContain("Skills: 60 itens");
+    const tiny = buildPluginBrief("/p", { manifests: [mk("hi"), mk("lo")], states, defaults: off, maxChars: 10 });
+    expect(tiny.text).not.toContain("hi-s0\n");
+    expect(tiny.text).toContain("gate.plugins/plugins_list");
   });
 
   it("appends the project rules file when present", () => {
