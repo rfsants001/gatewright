@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { writeFileSync } from "node:fs";
-import { completeViaCli, isCliCompletionId, type CliRunner } from "./cli-completion.js";
+import { cliFailure, completeViaCli, isCliCompletionId, type CliRunner } from "./cli-completion.js";
 
 const signal = new AbortController().signal;
 
@@ -77,5 +77,19 @@ describe("completeViaCli — codex", () => {
   it("rejects when the output file is empty", async () => {
     const run: CliRunner = async (_bin, args) => { writeFileSync(args[args.indexOf("-o") + 1]!, "  \n"); return ""; };
     await expect(completeViaCli("codex", "x", signal, undefined, run)).rejects.toThrow("Codex não retornou");
+  });
+});
+
+describe("diagnóstico de saída da CLI", () => {
+  it.each([
+    ["401 Unauthorized", "codex login"],
+    ["Not logged in", "codex login"],
+    ["429 rate limit", "limite de uso"],
+    ["connection timed out", "não conseguiu conectar"],
+    ["internal error", "saiu com código 1"],
+  ])("classifica %s sem repetir a saída bruta", (diagnostic, message) => {
+    const result = cliFailure("codex", 1, diagnostic + " token-confidencial");
+    expect(result).toContain(message);
+    expect(result).not.toContain("token-confidencial");
   });
 });

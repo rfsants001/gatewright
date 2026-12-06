@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { createMcpServer } from "./server.js";
@@ -22,6 +22,23 @@ async function connect() {
 }
 
 describe("MCP plugins", () => {
+  it("previews setup action types without returning endpoints or touching the project", async () => {
+    const { cwd, client, close } = await connect();
+    try {
+      const names = (await client.listTools()).tools.map((tool) => tool.name);
+      expect(names).toContain("project_setup_preview");
+      expect(names).not.toContain("project_setup_apply");
+      const reply = await client.callTool({ name: "project_setup_preview", arguments: {
+        actions: [{ kind: "mcp", name: "docs", url: "https://example.com/mcp" }],
+      } });
+      expect(reply.isError).not.toBe(true);
+      const content = (reply.content as { text: string }[])[0]!.text;
+      expect(JSON.parse(content)).toMatchObject({ requested: ["mcp"] });
+      expect(content).not.toContain("example.com");
+      expect(existsSync(join(cwd, ".gatewright", "project-setup"))).toBe(false);
+    } finally { await close(); }
+  });
+
   it("serves gate.plugins, gate://plugins and plugins_list from the enabled state", async () => {
     const { cwd, client, close } = await connect();
     try {

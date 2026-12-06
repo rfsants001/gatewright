@@ -11,9 +11,10 @@ import { httpsEndpoint, integrationName, mcpEndpoint, registerManagedMcp } from 
 import {
   containerMcpUrl, containerRecipe, installContainer, installGitProject, installGraphify, installNpmMcp, npmMcpRecipe,
 } from "./integration-install.js";
+import { resolveGit } from "../core/plugins/sources/git.js";
 import type { Executor } from "../core/provision/types.js";
 import { resolveNpm, NPM_VERSION_RE, type NpmOptions } from "../core/plugins/sources/npm.js";
-import { latestPypiVersion, recognizeTool, type FetchLike } from "../core/integrations/known-tools.js";
+import { githubRepos, latestPypiVersion, recognizeTool, type FetchLike } from "../core/integrations/known-tools.js";
 
 const store = new FileArtifactStore();
 const configs = new ConfigStore(store);
@@ -62,6 +63,37 @@ export const changeSchema = z.discriminatedUnion("kind", [
   }), model: z.string().trim().min(1).max(150).optional() }).strict(),
 ]);
 export type Change = z.infer<typeof changeSchema>;
+
+export const integrationIntent = z.enum(["auto", "checkout", "plugin", "mcp"]);
+
+export function ambiguousGithubIntent(prompt: string): boolean {
+  const repo = githubRepos(prompt)[0];
+  if (!repo) return false;
+  const withoutUrl = prompt.replace(/https?:\/\/[^\s]+/gi, "").trim();
+  return /^(?:(?:instal[ea]r?|adicionar?|configurar?|integrar?)\s*)?[.!]?$/i.test(withoutUrl);
+}
+
+export function githubCheckoutSource(input: string): string {
+  const repo = githubRepos(input)[0];
+  if (repo?.readme) return repo.url + "/tree/" + decodeURIComponent(repo.readme.ref);
+  return repo && /\s/.test(input.trim()) ? repo.url : input;
+}
+
+function defaultIntegrationName(value: string): string {
+  const name = value.toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^[^a-z]+/, "").slice(0, 48).replace(/-+$/, "");
+  return name === "gatewright" || name === "constructor" ? name + "-external" : name || "mcp";
+}
+
+export async function resolveDirectIntegration(intent: "checkout" | "mcp", source: string, name?: string): Promise<Change> {
+  if (intent === "checkout") {
+    const git = await resolveGit(githubCheckoutSource(source));
+    return changeSchema.parse({ kind: "git-project", url: git.url, commit: git.commit, name: name || defaultIntegrationName(git.repo) });
+  }
+  if (githubRepos(source).length) throw new Error("Informe a URL do servidor MCP em execução. O link do GitHub é a origem do código.");
+  const url = mcpEndpoint.parse(source);
+  return changeSchema.parse({ kind: "mcp-http", url, name: name || defaultIntegrationName(new URL(url).hostname) });
+}
+
 
 // Structured-input path: the deterministic recipes a GUI form can build directly,
 // bypassing the LLM. A subset of changeSchema, so a built recipe is already a valid Change.

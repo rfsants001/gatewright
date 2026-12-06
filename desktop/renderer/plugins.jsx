@@ -448,8 +448,8 @@ export function PluginDetailsDialog({ cwd, card, request, onClose, onChanged, on
 
 const noLicense = (warnings = []) => warnings.some((text) => /licen/i.test(text));
 
-export function AddPluginDialog({ cwd, request, onClose, onInstalled, onRecipeApplied }) {
-  const [input, setInput] = useState("");
+export function AddPluginDialog({ cwd, request, onClose, onInstalled, onRecipeApplied, initialInput = "", pluginOnly = false }) {
+  const [input, setInput] = useState(initialInput);
   const [review, setReview] = useState(null);
   const [error, setError] = useState("");
   const [working, setWorking] = useState(false);
@@ -459,7 +459,7 @@ export function AddPluginDialog({ cwd, request, onClose, onInstalled, onRecipeAp
     event?.preventDefault();
     if (!input.trim() || working) return;
     setWorking(true); setError(""); setReview(null); setUnlicensed(false);
-    const result = await request("plugins.propose", { cwd, input: input.trim() });
+    const result = await request("plugins.propose", { cwd, input: input.trim(), ...(pluginOnly ? { pluginOnly: true } : {}) });
     setWorking(false);
     if (!result.ok) return setError(result.error);
     setReview(result.data);

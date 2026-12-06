@@ -130,6 +130,24 @@ afterEach(async () => {
 // ── P2-002: revision lock ─────────────────────────────────────────────────────
 
 describe("bridge — customize.apply revision lock (P2-002)", () => {
+  it("distinguishes plugin, repository and an existing MCP without invoking a provider", async () => {
+    expect((await bridge.rpc("open", { cwd: tmpDir })).error).toBeUndefined();
+    const repository = "https://github.com/example/tool";
+    const choice = await bridge.rpc("customize.propose", { cwd: tmpDir, prompt: "instale " + repository });
+    expect(choice.result).toMatchObject({ choices: ["checkout", "plugin", "mcp"] });
+    const commit = "a".repeat(40);
+    const checkout = await bridge.rpc("customize.propose", { cwd: tmpDir, intent: "checkout", prompt: repository + "/blob/" + commit + "/README.md" });
+    expect(checkout.result).toMatchObject({ change: { kind: "git-project", url: repository, commit }, revision: expect.any(String) });
+    const plugin = await bridge.rpc("customize.propose", { cwd: tmpDir, intent: "plugin", prompt: repository + "/blob/stable/README.md" });
+    expect(plugin.result).toEqual({ pluginInput: repository + "/tree/stable" });
+    const wrong = await bridge.rpc("customize.propose", { cwd: tmpDir, intent: "mcp", prompt: repository });
+    expect(wrong.result).toMatchObject({ phase: "source", message: expect.stringContaining("servidor MCP") });
+    const mcp = await bridge.rpc("customize.propose", { cwd: tmpDir, intent: "mcp", prompt: "https://tool.example.com/mcp", name: "remote-tool" });
+    expect(mcp.result).toMatchObject({ change: { kind: "mcp-http", name: "remote-tool" }, revision: expect.any(String) });
+    const applied = await bridge.rpc("customize.apply", { cwd: tmpDir, revision: (mcp.result as {revision:string}).revision });
+    expect(applied.error).toBeUndefined();
+  });
+
   it("apply with unknown revision returns 'A proposta expirou' (not in-flight lock)", async () => {
     // Verifies the guard order: expired-proposal check fires before the lock,
     // and the lock message is NOT returned when no revision is in flight.

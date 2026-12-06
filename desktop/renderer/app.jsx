@@ -1,3 +1,4 @@
+import { ProjectSetupPanel, WorkContextPanel } from "./project-setup.jsx";
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -15,7 +16,7 @@ import { GateSculpture } from "./gate-sculpture.jsx";
 import { CostTimeline, Usage } from "./usage.jsx";
 import { EnvironmentPanel, unavailableReason } from "./environment.jsx";
 import { SetupDialog } from "./setup.jsx";
-import { PluginsPanel } from "./plugins.jsx";
+import { AddPluginDialog, PluginsPanel } from "./plugins.jsx";
 import { JevPanel, jevTestSummary, verdictLabel } from "./jev.jsx";
 import { envLabel, RuntimeInstallPrompt, WslPanel } from "./wsl.jsx";
 
@@ -499,6 +500,11 @@ function IntegrationsPage({ cwd, cwdRef: cwdRefProp, data, operations, opsRef, s
   // trap proposals with a revision to render them in our own UI instead of modal.
   // Pattern: IntegrationsPage passes its own `proposeForPage` down to Settings.
   const [generating, setGenerating] = useState(false);
+  const [intent, setIntent] = useState("auto");
+  const [pluginInput, setPluginInput] = useState(null);
+  const [pluginRevision, refreshPluginCards] = useState(0);
+  const [lastMcp, setLastMcp] = useState(null);
+
   const [proposeError, setProposeError] = useState("");
   const [providerId, setProviderId] = useState("");
   const [buildError, setBuildError] = useState("");
@@ -530,9 +536,11 @@ function IntegrationsPage({ cwd, cwdRef: cwdRefProp, data, operations, opsRef, s
       if (result.error) setProposeError(result.error);
       return;
     }
-    const { revision, message, change, plan } = result.data;
+    const { revision, message, change, plan, pluginInput: source, phase, choices } = result.data;
+    if (source) { setPluginInput(source); return; }
+    if (choices) { setProposeError(message + " Use o campo Tipo de integração."); return; }
     if (!revision) {
-      setProposeError(message || "O provedor não retornou uma proposta válida.");
+      setProposeError((phase === "source" ? "Origem: " : phase === "provider" ? "Proposta da IA: " : "") + (message || "Não foi possível montar a proposta."));
       return;
     }
     setProposal({ revision, change, plan, applyError: "", applying: false });
@@ -544,11 +552,16 @@ function IntegrationsPage({ cwd, cwdRef: cwdRefProp, data, operations, opsRef, s
     const result = await bridgeRequest("customize.apply", { cwd, revision: proposal.revision });
     if (cwdRefProp.current !== cwd) return;
     if (result.ok) {
-      setOperationNotice(result.data?.warning ?? "Integração aplicada. Teste a conexão para confirmar a comunicação.");
+      const { change } = proposal;
+      const mcpName = change.kind === "mcp-http" || change.kind === "npm-mcp" || change.kind === "container" || change.mcpUrl ? change.name : null;
+      setLastMcp(mcpName);
+      setOperationNotice(result.data?.warning ?? (mcpName
+        ? "MCP configurado. Teste a conexão e reaplique a configuração do host que vai usá-lo."
+        : change.kind === "git-project" ? "Repositório baixado e vinculado ao projeto." : "Configuração aplicada ao projeto."));
       setProposal(null);
       void refresh();
     } else {
-      setProposal((p) => p ? { ...p, applying: false, applyError: result.error || "Erro ao aplicar." } : p);
+      setProposal((p) => p ? { ...p, applying: false, applyError: "Aplicação: " + (result.error || "Erro ao aplicar.") } : p);
       void refresh();
     }
   }
@@ -559,7 +572,7 @@ function IntegrationsPage({ cwd, cwdRef: cwdRefProp, data, operations, opsRef, s
     const rows = [];
     const add = (label, val) => { if (val) rows.push([label, val]); };
     add("Origem", changeField(change, "source") || changeField(change, "package") || changeField(change, "image") || changeField(change, "url") || changeField(change, "id"));
-    add("Versão", changeField(change, "version") || changeField(change, "digest") || changeField(change, "tag"));
+    add("Versão", changeField(change, "version") || changeField(change, "digest") || changeField(change, "tag") || changeField(change, "commit"));
     add("Destino", changeField(change, "target") || changeField(change, "destination") || changeField(change, "path"));
     add("Escopo", changeField(change, "scope") || (cwd ? "Este projeto" : null));
     add("Pré-requisitos", Array.isArray(change.prerequisites) ? change.prerequisites.join(", ") : changeField(change, "prerequisites"));
@@ -671,7 +684,7 @@ function IntegrationsPage({ cwd, cwdRef: cwdRefProp, data, operations, opsRef, s
         </div>
 
         <div className="panel-actions">
-          {!activeOp && !applying && <button className="primary" onClick={applyProposal}>Aprovar e instalar</button>}
+          {!activeOp && !applying && <button className="primary" onClick={applyProposal}>Aprovar e aplicar</button>}
           {(applying || opStatus === "running") && <Status tone="progress">Aguarde a etapa atual</Status>}
           {isPartial && <button className="primary" onClick={() => testOne(change?.name || change?.id || "gatewright")}>
             <RefreshCw size={13} aria-hidden="true" />Testar conexão novamente
@@ -770,7 +783,22 @@ function IntegrationsPage({ cwd, cwdRef: cwdRefProp, data, operations, opsRef, s
     {proposal && renderInstallColumn()}
 
     {operationNotice && <p role="status" className="notice">{operationNotice}</p>}
-    <PluginsPanel cwd={cwd} request={bridgeRequest} onChanged={() => void refresh()} />
+    {lastMcp && <div className="actions">
+      <button type="button" disabled={health[lastMcp]?.pending} onClick={() => void testOne(lastMcp)}>Testar MCP configurado</button>
+      {health[lastMcp]?.verification === "passed" && <span role="status">Conexão MCP verificada pelo Gatewright.</span>}
+      {health[lastMcp]?.verification === "failed" && <span role="alert">Verificação falhou. Confira o endpoint e a seção Saúde das conexões.</span>}
+    </div>}
+    {pluginInput !== null && <AddPluginDialog cwd={cwd} request={bridgeRequest} initialInput={pluginInput} pluginOnly
+      onClose={() => setPluginInput(null)} onRecipeApplied={() => setPluginInput(null)}
+      onInstalled={(_cards, label) => {
+        setPluginInput(null);
+        setLastMcp(null);
+        setOperationNotice(label + " instalado. Confira os itens do plugin e reaplique a conexão do host quando necessário.");
+        refreshPluginCards((version) => version + 1);
+        void refresh();
+      }} />}
+    <ProjectSetupPanel cwd={cwd} request={bridgeRequest} providers={data.providers} onChanged={() => void refresh()} />
+    <PluginsPanel key={pluginRevision} cwd={cwd} request={bridgeRequest} onChanged={() => void refresh()} />
     <EnvironmentPanel environment={data.environment} operations={data.environment?.operations} request={bridgeRequest} onRefreshed={() => refresh()}
       onSetup={onSetup} onOpenOperation={onSetupOperation} />
     {!!operations.length && <section className="surface section"><header className="panel-heading"><div><h2>Histórico de instalações</h2><p>Reabra etapas e confira recursos antes de repetir uma receita.</p></div></header><div className="table-wrap" tabIndex={0} role="region" aria-label="Configurações e projetos"><table><thead><tr><th>Operação</th><th>Estado</th><th>Atualizada</th><th>Ação</th></tr></thead><tbody>{operations.map((op) => <tr key={op.id}><th>{op.recipeKind}<small className="path-value"> · {op.id.slice(0, 8)}</small></th><td>{({ succeeded: "Concluída", partial: "Verificar recursos", failed: "Encerrada com falha", reverted: "Recursos removidos", running: "Em andamento", pending: "Pendente" })[op.status]}</td><td>{new Date(op.updatedAt).toLocaleString("pt-BR")}</td><td><button onClick={() => onOperation(op)}>Ver operação</button></td></tr>)}</tbody></table></div></section>}
@@ -789,6 +817,8 @@ function IntegrationsPage({ cwd, cwdRef: cwdRefProp, data, operations, opsRef, s
         setProviderId={setProviderId}
         generating={generating}
         proposeError={proposeError}
+        intent={intent}
+        onIntent={(value) => { setIntent(value); setProposeError(""); }}
         onSubmit={proposeForPage}
       />
 
@@ -892,7 +922,7 @@ function ProviderForm({ saveProvider }) {
   </section>;
 }
 
-function ProposeForm({ providers, hosts, providerId, setProviderId, generating, proposeError, onSubmit }) {
+function ProposeForm({ providers, hosts, providerId, setProviderId, generating, proposeError, intent, onIntent, onSubmit }) {
   // Installed subscription CLIs that can generate proposals, offered as "host:<id>".
   const cliHosts = (hosts || []).filter((host) => host.installed && ["claude-code", "codex"].includes(host.id));
   return <section className="surface">
@@ -900,25 +930,34 @@ function ProposeForm({ providers, hosts, providerId, setProviderId, generating, 
     <form className="form-panel" onSubmit={async (event) => {
       event.preventDefault();
       const form = new FormData(event.currentTarget);
-      await onSubmit({ providerId: form.get("provider"), model: form.get("model").trim(), prompt: form.get("prompt").trim(), reference: form.get("reference").trim() });
+      await onSubmit({ intent, prompt: form.get("prompt").trim(),
+        ...(intent === "auto" ? { providerId: form.get("provider") || "", model: form.get("model").trim(), reference: form.get("reference").trim() } : {}) });
+
     }}>
-      <div className="form-grid">
+      <label>Tipo de integração<select value={intent} disabled={generating} onChange={(event) => onIntent(event.target.value)}>
+        <option value="auto">Descrever com IA</option>
+        <option value="checkout">Baixar e vincular repositório</option>
+        <option value="plugin">Instalar plugin</option>
+        <option value="mcp">Conectar servidor MCP HTTP</option>
+      </select></label>
+      {intent === "auto" && <div className="form-grid">
         <label>IA<select name="provider" value={providerId || providers[0]?.id || ""} onChange={(e) => setProviderId(e.target.value)}>
           {providers.map(({ id }) => <option key={id} value={id}>{id === "ollama" ? "Ollama" : id}</option>)}
           {cliHosts.map((host) => <option key={host.id} value={`host:${host.id}`}>{host.name} (assinatura)</option>)}
+          {!providers.length && !cliHosts.length && <option value="">Nenhuma IA disponível</option>}
         </select></label>
         <label>Modelo<input name="model" placeholder="Informe o ID ao usar Ollama" /></label>
-      </div>
-      <label>Mudança<textarea name="prompt" rows="3" maxLength={4000} required placeholder="Ex.: instale https://github.com/Graphify-Labs/graphify ou conecte o MCP em https://exemplo.com/mcp." /></label>
-      <p>Pode colar o link do GitHub: ferramentas conhecidas (como o Graphify) são montadas sem IA, e nos outros repositórios o README é lido como documentação de instalação. Também vale um pacote MCP do npm, uma imagem Docker ou o Jev.</p>
+      </div>}
+      <label>{intent === "auto" ? "Mudança" : intent === "mcp" ? "URL do servidor MCP" : "Origem"}<textarea name="prompt" rows={intent === "auto" ? 3 : 1} maxLength={4000} required placeholder={intent === "auto" ? "Ex.: configure o Graphify para este projeto" : intent === "mcp" ? "https://exemplo.com/mcp" : "https://github.com/autor/projeto"} /></label>
+      {intent === "auto" && <><p>Pode colar o link do GitHub: ferramentas conhecidas (como o Graphify) são montadas sem IA, e nos outros repositórios o README é lido como documentação de instalação. Também vale um pacote MCP do npm, uma imagem Docker ou o Jev.</p>
       <details><summary>Anexar instruções de instalação</summary>
         <label>Trecho da documentação<textarea name="reference" rows="3" maxLength={12000} placeholder="Cole a fonte, os pré-requisitos e a versão." /></label>
         <p>O provedor escolhido recebe o pedido e este trecho. Remova chaves e tokens antes de enviar.</p>
-      </details>
+      </details></>}
       {proposeError && <p className="form-error" role="alert">{proposeError}</p>}
       <div className="actions">
         <button className="primary" disabled={generating}>
-          {generating ? "Gerando proposta…" : "Gerar proposta"}
+          {generating ? "Preparando revisão…" : intent === "auto" ? "Gerar proposta" : "Revisar integração"}
         </button>
       </div>
     </form>
@@ -1406,7 +1445,7 @@ function App() {
             graphify={(data.integrations?.mcp || []).some((server) => server.name === "graphify")
               ? { version: (data.integrations?.packages || []).find((entry) => entry.id === "graphify")?.version } : null} />
         : projectSection === "memory" && cwd
-        ? <MemoryPage key={cwd} cwd={cwd} request={bridgeRequest} agents={data.agents} />
+        ? <><MemoryPage key={cwd} cwd={cwd} request={bridgeRequest} agents={data.agents} /><WorkContextPanel key={cwd + "-work-context"} cwd={cwd} request={bridgeRequest} /></>
         : projectSection === "pending" && cwd
         ? <PendingPage key={cwd} cwd={cwd} version={pendingVersion} request={bridgeRequest} onOpen={openPending} />
         : <Project {...{ cwd, projectEnv, data, loading, recents, busy, open, choose, chooseIn, connect, navigate: setPage, removeProject }} />

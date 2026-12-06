@@ -1,3 +1,6 @@
+import { workContext } from "../core/project-setup/context.js";
+import { complete as completeSetupPrompt } from "../app/providers.js";
+import { projectSetup } from "../core/project-setup/service.js";
 import { createInterface } from "node:readline";
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
@@ -34,7 +37,7 @@ import { applyTerminal, planRevision, planTerminal, terminalConfigStatus, termin
 import { testGatewrightMcp, testManagedMcp } from "../app/integration-diagnostics.js";
 import { providerAdapter, providers, providerSchema, saveProvider, type Provider } from "../app/providers.js";
 import { completeViaCli, isCliCompletionId } from "../app/cli-completion.js";
-import { applyChange, changeRevision, describeChange, recipeSchema, recognizedChange, resolveRecipe, skillChangeSchema, type Change } from "../app/customize.js";
+import { ambiguousGithubIntent, applyChange, changeRevision, describeChange, githubCheckoutSource, integrationIntent, recipeSchema, recognizedChange, resolveDirectIntegration, resolveRecipe, skillChangeSchema, type Change } from "../app/customize.js";
 import { resolveGit } from "../core/plugins/sources/git.js";
 import { fetchReadme, githubRepos } from "../core/integrations/known-tools.js";
 import { applyIntegration, proposeIntegration, type CompleteFn } from "../core/integrations/configure.js";
@@ -357,6 +360,67 @@ export async function serveDesktop(): Promise<void> {
     }
     const cwd = assertProject(params);
     if (plugins.handles(method)) return plugins.call(method, params);
+    if (method.startsWith("workContext.")) {
+      const input = projectPath.extend({ entry: z.unknown().optional(), id: z.string().optional() }).parse(params);
+      const context = workContext(cwd);
+      switch (method) {
+        case "workContext.read": return context.view();
+        case "workContext.source": context.saveSource(input.entry); return context.view();
+        case "workContext.delivery": context.saveDelivery(input.entry); return context.view();
+        case "workContext.impact": return context.impact(input.id ?? "");
+        case "workContext.retrieve": return context.retrieve(params);
+        default: throw new Error("Ação desconhecida.");
+      }
+    }
+    if (method.startsWith("projectSetup.")) {
+      const input = projectPath.extend({
+        goal: z.string().optional(), actions: z.unknown().optional(),
+        providerId: z.string().optional(), id: z.uuid().optional(), revision: z.string().optional(), stepId: z.string().optional(),
+      }).parse(params);
+      const environmentId = process.platform + ":" + (process.env["WSL_DISTRO_NAME"] ?? "local");
+      const service = projectSetup(cwd, environmentId, {
+        detect: async () => ({ hosts: (await registry.detectAll())
+          .filter(({ availability }) => availability.installed)
+          .map(({ adapter }) => adapter.id) }),
+        suggest: async (goal, inventory) => {
+          const providerId = input.providerId ?? "";
+          const instructions = "Return only a JSON array (maximum 8). Allowed: {kind:'plugin',id} for installed plugins, {kind:'host',host} for detected hosts, or {kind:'install-plugin',url} for explicit Git plugin sources, or {kind:'mcp',name,url} for exact URLs in the request. Return [] if unclear. Do not return commands.";
+          const message = JSON.stringify({ goal, inventory });
+          const host = providerId.startsWith("host:") ? providerId.slice(5) : "";
+          const signal = AbortSignal.timeout(60_000);
+          let result;
+          if (isCliCompletionId(host)) result = await completeViaCli(host, message, signal, instructions);
+          else {
+            const provider = providers(cwd).find((entry) => entry.id === providerId);
+            if (!provider) throw new Error("Selecione uma IA configurada para sugerir o plano.");
+            result = await completeSetupPrompt(provider, message, signal, instructions);
+          }
+          const output = result.text.trim().replace(/^```(?:json)?\s*|\s*```$/gi, "");
+          try { return JSON.parse(output) as unknown; }
+          catch { throw new Error("A IA não retornou uma lista válida de capacidades."); }
+        },
+      });
+      if (method === "projectSetup.inspect") return service.inspect();
+      if (method === "projectSetup.status") return service.status();
+      if (active.size || flow || applying) throw new Error("Encerre o trabalho atual antes de configurar o projeto.");
+      applying = true;
+      try {
+        if (method === "projectSetup.plan") return await service.plan(input, !!input.providerId);
+        if (!input.id) throw new Error("Abra um plano válido.");
+        switch (method) {
+          case "projectSetup.apply":
+            if (!input.revision) throw new Error("Revise e aprove o plano no desktop.");
+            return await service.run(input.id, input.revision);
+          case "projectSetup.resume": return await service.run(input.id);
+          case "projectSetup.refresh": return service.refresh(input.id);
+          case "projectSetup.recheck": return await service.recheck(input.id);
+          case "projectSetup.answer": return service.answer(input.id, input.stepId ?? "");
+          case "projectSetup.cancel": return service.cancel(input.id);
+          default: throw new Error("Ação desconhecida.");
+        }
+      } finally { applying = false; }
+    }
+
     switch (method) {
       case "snapshot": {
         const catalog = projectSkills(cwd);
@@ -522,46 +586,53 @@ export async function serveDesktop(): Promise<void> {
         return skillDetail(cwd, name);
       }
       case "customize.propose": {
-        const { providerId, model, prompt, reference: given } = projectPath.extend({
-          providerId: z.string(), model: z.string().optional(), prompt: z.string().trim().min(1).max(4000),
-          reference: z.string().trim().max(12_000).optional(),
+        const { providerId, model, prompt, reference: given, intent, name } = projectPath.extend({
+          providerId: z.string().default(""), model: z.string().optional(), prompt: z.string().trim().min(1).max(4000),
+          reference: z.string().trim().max(12_000).optional(), intent: integrationIntent.default("auto"), name: z.string().trim().optional(),
         }).parse(params);
-        // A tool Gatewright knows (named, or its GitHub link pasted) needs no AI at all.
-        const known = await recognizedChange(`${prompt}\n${given ?? ""}`);
-        if (known) {
-          const revision = changeRevision(cwd, known.change);
+        function stage(change: Change, notes: string[] = []) {
+          const revision = changeRevision(cwd, change);
           if (proposals.size >= 20) proposals.clear();
-          proposals.set(revision, { cwd, change: known.change });
-          const plan = describeChange(cwd, known.change);
-          return { revision, change: known.change, plan: { ...plan, steps: [...known.notes, ...plan.steps] } };
+          proposals.set(revision, { cwd, change });
+          const plan = describeChange(cwd, change);
+          return { revision, change, plan: { ...plan, steps: [...notes, ...plan.steps] } };
         }
-        // Any other GitHub link: its README goes to the AI as the installation documentation.
-        const repo = githubRepos(prompt)[0];
-        const gitSource = repo
-          ? await resolveGit(repo.readme ? `${repo.url}/tree/${decodeURIComponent(repo.readme.ref)}` : repo.url)
-          : undefined;
-        const reference = given || (repo ? await fetchReadme(repo, undefined, undefined, gitSource?.commit) : undefined);
-        // Two sources: a configured HTTP provider, or an installed subscription
-        // CLI (claude-code/codex) addressed as "host:<id>".
-        const hostId = providerId.startsWith("host:") ? providerId.slice("host:".length) : null;
-        let provider: Provider;
-        let complete: CompleteFn | undefined;
-        if (hostId) {
-          if (!isCliCompletionId(hostId)) throw new Error("Esta IA não pode gerar propostas.");
-          provider = { id: "cli", endpoint: "https://cli.local/v1", model: hostId };
-          complete = (_p, input, signal, systemPrompt) => completeViaCli(hostId, input, signal, systemPrompt);
-        } else {
-          const found = providers(cwd).find((entry) => entry.id === providerId);
-          if (!found) throw new Error("Selecione um provedor configurado.");
-          provider = found;
-        }
-        const proposed = await proposeIntegration({ cwd, provider, spec: { kind: "mcp", endpoint: "local", intent: prompt }, prompt,
-          ...(hostId ? {} : model ? { model } : {}), ...(complete ? { complete } : {}), ...(reference ? { reference } : {}), ...(gitSource ? { gitSource } : {}) });
-        if ("message" in proposed) return proposed;
-        const { change, revision, plan } = proposed;
-        if (proposals.size >= 20) proposals.clear();
-        proposals.set(revision, { cwd, change });
-        return { revision, change, plan };
+        const failure = (phase: "source" | "provider", error: unknown) => ({
+          phase, message: error instanceof Error ? error.message : String(error),
+        });
+        let gitSource: Awaited<ReturnType<typeof resolveGit>> | undefined;
+        let reference = given;
+        try {
+          if (intent === "plugin") return { pluginInput: githubCheckoutSource(prompt) };
+          if (intent !== "auto") return stage(await resolveDirectIntegration(intent, prompt, name));
+          const known = await recognizedChange(`${prompt}\n${given ?? ""}`);
+          if (known) return stage(known.change, known.notes);
+          if (ambiguousGithubIntent(prompt) && !given)
+            return { choices: ["checkout", "plugin", "mcp"], message: "Para esse link, escolha o que deseja configurar." };
+          const repo = githubRepos(prompt)[0];
+          if (repo) {
+            gitSource = await resolveGit(repo.readme ? githubCheckoutSource(`${repo.url}/blob/${repo.readme.ref}/${repo.readme.name}`) : repo.url);
+            reference ||= await fetchReadme(repo, undefined, undefined, gitSource.commit);
+          }
+        } catch (error) { return failure("source", error); }
+        try {
+          const hostId = providerId.startsWith("host:") ? providerId.slice("host:".length) : null;
+          let provider: Provider;
+          let complete: CompleteFn | undefined;
+          if (hostId) {
+            if (!isCliCompletionId(hostId)) throw new Error("Esta IA não pode gerar propostas.");
+            provider = { id: "cli", endpoint: "https://cli.local/v1", model: hostId };
+            complete = (_p, input, signal, systemPrompt) => completeViaCli(hostId, input, signal, systemPrompt);
+          } else {
+            const found = providers(cwd).find((entry) => entry.id === providerId);
+            if (!found) throw new Error("Selecione uma IA configurada ou escolha um tipo de integração direto.");
+            provider = found;
+          }
+          const proposed = await proposeIntegration({ cwd, provider, spec: { kind: "mcp", endpoint: "local", intent: prompt }, prompt,
+            ...(hostId ? {} : model ? { model } : {}), ...(complete ? { complete } : {}), ...(reference ? { reference } : {}), ...(gitSource ? { gitSource } : {}) });
+          if ("message" in proposed) return { ...proposed, phase: "provider" as const };
+          return stage(proposed.change);
+        } catch (error) { return failure("provider", error); }
       }
       case "customize.build": {
         // Structured path: build a deterministic recipe straight from typed fields,

@@ -1,18 +1,21 @@
 import assert from "node:assert/strict";
 import { spawn, execFileSync } from "node:child_process";
-import { mkdtemp } from "node:fs/promises";
+import { mkdtemp, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
-export function createDesktopDriver({ root, project, cli }) {
+export function createDesktopDriver({ root, project, cli, executable }) {
   const windows = process.platform === "win32";
   let current;
 
   async function launch() {
     const userData = await mkdtemp(join(root, "electron-"));
+    if (executable) await writeFile(join(root, "projects.json"), JSON.stringify({
+      version: 1, projects: { [project]: { path: project, name: "Projeto de teste", configuredAt: new Date().toISOString() } },
+    }));
     const child = spawn(
-      process.execPath,
-      [cli, "desktop", project, `--user-data-dir=${userData}`, "--remote-debugging-port=0"],
+      executable ?? process.execPath,
+      [...(executable ? [] : [cli, "desktop"]), project, `--user-data-dir=${userData}`, "--remote-debugging-port=0"],
       {
         detached: !windows,
         stdio: ["ignore", "pipe", "pipe"],
@@ -107,6 +110,10 @@ export function createDesktopDriver({ root, project, cli }) {
       await delay(50);
     };
     await state.call("Runtime.enable");
+    if (executable) {
+      await state.waitFor("document.querySelector('.recent') !== null");
+      await state.evaluate("document.querySelector('.recent').click()");
+    }
     await state.waitFor("document.querySelector('.project-path') !== null");
     return state;
   }
@@ -122,9 +129,14 @@ export function createDesktopDriver({ root, project, cli }) {
     state.socket?.close();
     if (state.child.exitCode === null && !state.child.signalCode) {
       const exited = new Promise((resolve) => state.child.once("exit", resolve));
-      if (windows)
-        execFileSync("taskkill.exe", ["/pid", String(state.child.pid), "/t", "/f"], { stdio: "ignore" });
-      else process.kill(-state.child.pid, "SIGTERM");
+      if (windows) {
+        try {
+          execFileSync("taskkill.exe", ["/pid", String(state.child.pid), "/t", "/f"], { stdio: "ignore" });
+        } catch {
+          // Packaged Electron can close before taskkill enumerates its process tree.
+          state.child.kill();
+        }
+      } else process.kill(-state.child.pid, "SIGTERM");
       await exited;
     }
   }

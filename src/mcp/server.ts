@@ -1,3 +1,4 @@
+import { setupAction } from "../core/project-setup/contracts.js";
 // MCP server — exposes the gate catalog and gate checks as read-only MCP tools,
 // and (R1) the gate's skills as MCP prompts + gate://usage + gate://config resources.
 // R2 adds integrate_tool (two-phase propose/confirm) and set_module_enabled.
@@ -64,6 +65,15 @@ export function createMcpServer(
     if (!revision) throw new Error("Confira a operação e informe a revisão antes de decidir.");
     return text(await recoverOperation(cwd, operationId, action, revision));
   });
+
+  server.registerTool("project_setup_preview", {
+    description: "Validate requested setup action types before desktop review. This preview never reads project files, stores a plan, grants approval, checks a URL, or applies an action.",
+    inputSchema: { actions: z.array(setupAction).max(8).optional() },
+  }, ({ actions }) => text({
+    supported: setupAction.options.map((option) => option.shape.kind.value),
+    requested: actions?.map(({ kind }) => kind) ?? [],
+    next: "Review and approve the actual plan in the Gatewright desktop app.",
+  }));
 
   server.registerTool("memory_list", {
     description: "List local project memories. User memories require explicit includeUser; run scope requires runId. Nothing is automatically included in a task.",

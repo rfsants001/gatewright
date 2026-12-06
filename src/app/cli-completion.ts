@@ -39,7 +39,7 @@ export interface CliResult {
 /** Injectable process runner: runs bin+args (GUI-enriched PATH), resolves stdout. For tests. */
 export type CliRunner = (bin: string, args: string[], signal: AbortSignal, input?: string) => Promise<string>;
 
-function cliFailure(bin: string, code: number | null, diagnostic: string): string {
+export function cliFailure(bin: string, code: number | null, diagnostic: string): string {
   const label = bin === "codex" ? "Codex" : "Claude Code";
   if (/401 Unauthorized|Missing bearer|not logged in|authentication required|login required/i.test(diagnostic)) {
     const command = bin === "codex" ? "codex login" : "claude auth login";

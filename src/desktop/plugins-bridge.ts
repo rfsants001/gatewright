@@ -223,8 +223,8 @@ export function createPluginsBridge(deps: PluginsBridgeDeps) {
     return { counts: enabledCounts(cwd, manifest), changed, needsHostReapply };
   }
 
-  async function propose(cwd: string, input: string) {
-    const known = await recognizedChange(input);
+  async function propose(cwd: string, input: string, pluginOnly: boolean) {
+    const known = pluginOnly ? undefined : await recognizedChange(input);
     if (known) {
       const revision = changeRevision(cwd, known.change);
       if (deps.proposals.size >= 20) deps.proposals.clear();
@@ -262,7 +262,10 @@ export function createPluginsBridge(deps: PluginsBridgeDeps) {
         }).parse(params);
         return itemsSet(cwd, parsed.id, parsed);
       }
-      case "plugins.propose": return propose(cwd, cwdOnly.extend({ input: z.string().trim().min(1).max(2000) }).parse(params).input);
+      case "plugins.propose": {
+        const { input, pluginOnly } = cwdOnly.extend({ input: z.string().trim().min(1).max(2000), pluginOnly: z.boolean().default(false) }).parse(params);
+        return propose(cwd, input, pluginOnly);
+      }
       case "plugins.apply": {
         const { revision, confirmUnlicensed } = revisionParams.parse(params);
         guardBusy("instalar um plugin");
