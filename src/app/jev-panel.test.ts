@@ -84,6 +84,71 @@ describe("jev.models (JV-03)", () => {
   });
 });
 
+describe("jev api flavour", () => {
+  it("saves the api, keeps old configs on ollama and rejects bad values", () => {
+    const { cwd, deps } = setup();
+    expect(jevSave(cwd, { endpoint: "http://127.0.0.1:1234", model: "phi-3", enabled: true, api: "openai" }, deps).api).toBe("openai");
+    expect(new JevConfigStore(deps.artifacts!, join(cwd, "..", "jev.config.json")).read().api).toBe("openai");
+    expect(() => jevSave(cwd, { endpoint: "http://127.0.0.1:1234", model: "m", enabled: true, api: "x" }, deps)).toThrow();
+    const old = setup();
+    new JevConfigStore(old.deps.artifacts!, join(old.cwd, "..", "jev.config.json")).write({ enabled: true, endpoint: "http://127.0.0.1:11434", model: "m" });
+    expect(new JevConfigStore(old.deps.artifacts!, join(old.cwd, "..", "jev.config.json")).read().api).toBeUndefined();
+  });
+
+  it("status carries the flavour of each detected server", async () => {
+    const fetchImpl = (async (url: string | URL | Request) => String(url).includes("1234")
+      ? new Response(JSON.stringify({ data: [{ id: "phi-3" }] })) : new Response("{}", { status: 404 })) as typeof fetch;
+    const { cwd, deps } = setup({ fetchImpl });
+    expect((await jevStatus(cwd, deps)).detected).toEqual([{ label: "lmstudio", api: "openai", endpoint: "http://127.0.0.1:1234", models: ["phi-3"] }]);
+  });
+
+  it("jev.test against a fake LM Studio endpoint returns a verdict through the openai adapter", async () => {
+    const hits: string[] = [];
+    const fetchImpl = (async (url: string | URL | Request) => {
+      const href = String(url);
+      hits.push(href);
+      if (href.endsWith("/v1/models")) return new Response(JSON.stringify({ data: [{ id: "phi-3" }] }));
+      if (href.endsWith("/v1/chat/completions")) return new Response(JSON.stringify({ choices: [{ message: { content: '{"verdict":"approve","rationale":"safe","confidence":0.7}' } }] }));
+      return new Response("{}", { status: 404 });
+    }) as typeof fetch;
+    const { cwd, deps } = setup({ fetchImpl });
+    const result = await jevTest(cwd, { endpoint: "http://127.0.0.1:1234", model: "phi-3" }, deps);
+    expect(result).toMatchObject({ ok: true, verdict: "approve", api: "openai" });
+    expect(hits.some((h) => h.endsWith("/api/generate"))).toBe(false);
+    expect(hits.some((h) => h.endsWith("/v1/chat/completions"))).toBe(true);
+  });
+
+  it("an old config without api keeps using /api/generate", async () => {
+    const hits: string[] = [];
+    const fetchImpl = (async (url: string | URL | Request) => {
+      const href = String(url);
+      hits.push(href);
+      if (href.endsWith("/v1/models")) return new Response(JSON.stringify({ data: [{ id: "m" }] }));
+      if (href.endsWith("/api/generate")) return new Response(JSON.stringify({ response: '{"verdict":"discard","rationale":"r","confidence":0.5}' }));
+      return new Response("{}", { status: 404 });
+    }) as typeof fetch;
+    const { cwd, deps } = setup({ fetchImpl });
+    new JevConfigStore(deps.artifacts!, join(cwd, "..", "jev.config.json")).write({ enabled: true, endpoint: "http://127.0.0.1:11434", model: "m" });
+    const result = await jevTest(cwd, {}, deps);
+    expect(result).toMatchObject({ ok: true, verdict: "discard", api: "ollama" });
+    expect(hits.some((h) => h.endsWith("/api/generate"))).toBe(true);
+  });
+
+  it("a hand-typed endpoint is probed: /api/tags answers → ollama, otherwise openai", async () => {
+    const mk = (tags: boolean) => (async (url: string | URL | Request) => {
+      const href = String(url);
+      if (href.endsWith("/api/tags")) return tags ? new Response("{}") : new Response("{}", { status: 404 });
+      if (href.endsWith("/v1/models")) return new Response(JSON.stringify({ data: [{ id: "m" }] }));
+      return new Response("{}", { status: 404 });
+    }) as typeof fetch;
+    const consult = async () => card("approve");
+    const a = setup({ fetchImpl: mk(true) });
+    expect((await jevTest(a.cwd, { endpoint: "http://127.0.0.1:8080", model: "m" }, { ...a.deps, consult })).api).toBe("ollama");
+    const b = setup({ fetchImpl: mk(false) });
+    expect((await jevTest(b.cwd, { endpoint: "http://127.0.0.1:8080", model: "m" }, { ...b.deps, consult })).api).toBe("openai");
+  });
+});
+
 describe("jev.test (JV-06)", () => {
   const config = { endpoint: "http://127.0.0.1:11434", model: "qwen2.5:7b" };
 

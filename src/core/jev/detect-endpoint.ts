@@ -6,19 +6,22 @@ export interface DetectedEndpoint {
   label: "ollama" | "lmstudio";
   /** Base URL the Jev adapter and the config use (no path). */
   endpoint: string;
+  /** Wire protocol to use against this endpoint. */
+  api: "ollama" | "openai";
   models: string[];
 }
 
 interface Candidate {
   label: DetectedEndpoint["label"];
+  api: DetectedEndpoint["api"];
   base: string;
   path: string;
   key: "models" | "data";
 }
 
 export const CANDIDATES: readonly Candidate[] = [
-  { label: "ollama", base: "http://127.0.0.1:11434", path: "/api/tags", key: "models" },
-  { label: "lmstudio", base: "http://127.0.0.1:1234", path: "/v1/models", key: "data" },
+  { label: "ollama", api: "ollama", base: "http://127.0.0.1:11434", path: "/api/tags", key: "models" },
+  { label: "lmstudio", api: "openai", base: "http://127.0.0.1:1234", path: "/v1/models", key: "data" },
 ];
 
 export interface DetectOptions {
@@ -38,7 +41,7 @@ async function probe(candidate: Candidate, fetchImpl: typeof fetch, timeoutMs: n
       const id = typeof item.name === "string" && item.name ? item.name : typeof item.id === "string" && item.id ? item.id : null;
       return id ? [id] : [];
     });
-    return { label: candidate.label, endpoint: candidate.base, models };
+    return { label: candidate.label, api: candidate.api, endpoint: candidate.base, models };
   } catch {
     return null;
   }
@@ -50,4 +53,23 @@ export async function detectEndpoints(opts: DetectOptions = {}): Promise<Detecte
   const timeoutMs = opts.timeoutMs ?? 1500;
   const found = await Promise.all(CANDIDATES.map((candidate) => probe(candidate, fetchImpl, timeoutMs)));
   return found.filter((entry): entry is DetectedEndpoint => entry !== null);
+}
+
+/**
+ * Which API an arbitrary loopback endpoint speaks: a detected one by its label, else
+ * Ollama when `/api/tags` answers, else OpenAI-compatible. Never throws.
+ */
+export async function detectApi(endpoint: string, opts: DetectOptions & { detected?: readonly DetectedEndpoint[] } = {}): Promise<"ollama" | "openai"> {
+  const known = opts.detected?.find((entry) => sameServer(entry.endpoint, endpoint));
+  if (known) return known.api;
+  try {
+    const res = await (opts.fetchImpl ?? fetch)(`${endpoint.replace(/\/+$/, "")}/api/tags`, { redirect: "error", signal: AbortSignal.timeout(opts.timeoutMs ?? 1500) });
+    if (res.status === 200) return "ollama";
+  } catch { /* not Ollama */ }
+  return "openai";
+}
+
+function sameServer(a: string, b: string): boolean {
+  const canon = (value: string) => { try { const u = new URL(value); const host = ["localhost", "[::1]", "::1"].includes(u.hostname) ? "127.0.0.1" : u.hostname; return `${host}:${u.port}`; } catch { return value; } };
+  return canon(a) === canon(b);
 }

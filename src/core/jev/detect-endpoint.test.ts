@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { detectEndpoints } from "./detect-endpoint.js";
+import { detectApi, detectEndpoints } from "./detect-endpoint.js";
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 
@@ -12,8 +12,8 @@ describe("detectEndpoints (JV-02)", () => {
       throw new Error("unexpected " + href);
     }) as typeof fetch;
     expect(await detectEndpoints({ fetchImpl })).toEqual([
-      { label: "ollama", endpoint: "http://127.0.0.1:11434", models: ["qwen2.5:7b", "llama3.2:3b"] },
-      { label: "lmstudio", endpoint: "http://127.0.0.1:1234", models: ["phi-3"] },
+      { label: "ollama", api: "ollama", endpoint: "http://127.0.0.1:11434", models: ["qwen2.5:7b", "llama3.2:3b"] },
+      { label: "lmstudio", api: "openai", endpoint: "http://127.0.0.1:1234", models: ["phi-3"] },
     ]);
   });
 
@@ -35,5 +35,20 @@ describe("detectEndpoints (JV-02)", () => {
   it("tolerates garbage bodies (found, no models)", async () => {
     const fetchImpl = (async () => json({ models: "nope" })) as typeof fetch;
     expect((await detectEndpoints({ fetchImpl })).every((entry) => entry.models.length === 0)).toBe(true);
+  });
+});
+
+describe("detectApi", () => {
+  const tags = (ok: boolean) => (async (url: string | URL | Request) => {
+    if (String(url).endsWith("/api/tags") && ok) return json({ models: [] });
+    return json({}, 404);
+  }) as typeof fetch;
+  it("uses the detected flavour, else probes /api/tags, else falls back to openai", async () => {
+    const detected = [{ label: "lmstudio" as const, api: "openai" as const, endpoint: "http://127.0.0.1:1234", models: [] }];
+    expect(await detectApi("http://localhost:1234", { detected, fetchImpl: tags(true) })).toBe("openai");
+    expect(await detectApi("http://127.0.0.1:8080", { fetchImpl: tags(true) })).toBe("ollama");
+    expect(await detectApi("http://127.0.0.1:8080", { fetchImpl: tags(false) })).toBe("openai");
+    const down = (async () => { throw new Error("down"); }) as typeof fetch;
+    expect(await detectApi("http://127.0.0.1:8080", { fetchImpl: down })).toBe("openai");
   });
 });

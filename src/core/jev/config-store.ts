@@ -10,6 +10,8 @@ import type { ArtifactStore } from "../artifact-store/types.js";
 export interface JevConfig {
   enabled: boolean;
   endpoint: string;
+  /** Wire protocol of the endpoint. Absent in old configs → "ollama". */
+  api?: "ollama" | "openai";
   model: string;
   /** feature → quota (calls). */
   budget: Record<string, number>;

@@ -8,10 +8,10 @@ import { FileArtifactStore } from "../core/artifact-store/artifact-store.js";
 import type { ArtifactStore } from "../core/artifact-store/types.js";
 import { ConfigStore } from "../core/config/config-store.js";
 import { Journal } from "../core/journal/journal.js";
-import { OllamaAdapter } from "../core/jev/adapters/ollama-adapter.js";
+import { createAdapter, resolveApi, type JevApi } from "../core/jev/adapters/index.js";
 import { BudgetLedger } from "../core/jev/budget.js";
 import { JevConfigStore, type JevConfig } from "../core/jev/config-store.js";
-import { detectEndpoints, type DetectedEndpoint } from "../core/jev/detect-endpoint.js";
+import { detectApi, detectEndpoints, type DetectedEndpoint } from "../core/jev/detect-endpoint.js";
 import { JevDecisionEngine } from "../core/jev/jev-engine.js";
 import { ABSTAIN, type ActionCard } from "../core/jev/types.js";
 import { detectHardwareAsync, type Hardware } from "../core/env/hardware.js";
@@ -46,6 +46,7 @@ export interface JevTestResult {
   at: string;
   model: string;
   endpoint: string;
+  api?: JevApi;
   verdict?: ActionCard["verdict"];
   confidence?: number;
   rationale?: string;
@@ -63,7 +64,7 @@ export interface JevStatus {
 }
 
 /** One advisory call. Injectable so tests never need a model. */
-export type JevConsult = (config: { endpoint: string; model: string; timeoutMs: number }, prompt: string) => Promise<ActionCard>;
+export type JevConsult = (config: { endpoint: string; model: string; timeoutMs: number; api: JevApi; fetchImpl?: typeof fetch }, prompt: string) => Promise<ActionCard>;
 
 export interface JevPanelDeps {
   fetchImpl?: typeof fetch;
@@ -151,6 +152,7 @@ const saveSchema = z.object({
   endpoint: jevEndpointSchema,
   model: z.string().trim().min(1).max(150),
   enabled: z.boolean(),
+  api: z.enum(["ollama", "openai"]).optional(),
   budget: z.record(z.string().min(1).max(64), z.number().int().min(0).max(1_000_000)).optional(),
   timeoutMs: z.number().int().min(1_000).max(300_000).optional(),
 });
@@ -159,7 +161,10 @@ export function jevSave(cwd: string, params: unknown, deps: JevPanelDeps = {}): 
   const input = saveSchema.parse(params);
   const { jevConfig, projectConfig } = parts(deps);
   const endpoint = new URL(input.endpoint).origin;
-  jevConfig.write({ enabled: input.enabled, endpoint, model: input.model, budget: input.budget, timeoutMs: input.timeoutMs });
+  // Hand-typed endpoint without a flavour: keep the saved one for the same server, else Ollama's port means Ollama.
+  const saved = jevConfig.read();
+  const api: JevApi = input.api ?? (sameEndpoint(saved.endpoint, endpoint) ? resolveApi(saved) : new URL(endpoint).port === "11434" ? "ollama" : "openai");
+  jevConfig.write({ enabled: input.enabled, endpoint, api, model: input.model, budget: input.budget, timeoutMs: input.timeoutMs });
   projectConfig.write("project", {
     jev: { enabled: input.enabled, endpoint, model: input.model },
     modules: [{ id: "jev", kind: "jev", provider: "internal", enabled: input.enabled }],
@@ -170,14 +175,14 @@ export function jevSave(cwd: string, params: unknown, deps: JevPanelDeps = {}): 
 const defaultConsult: JevConsult = async (config, prompt) => {
   const journal = new Journal(new MemoryStore(), "jev-test"); // a test must not spend the real budget
   const engine = new JevDecisionEngine(
-    new OllamaAdapter(config.model, { endpoint: config.endpoint, timeoutMs: config.timeoutMs }),
+    createAdapter(config, config.fetchImpl),
     new BudgetLedger({}, journal), journal, { enabled: true },
   );
   return engine.consult("jev-test", prompt, { feature: "jev-test", summary: "Gatewright connection test" });
 };
 
 /** Readable pt-BR failure for the test; null when the endpoint answers and the model is there. */
-async function preflight(endpoint: string, model: string, fetchImpl: typeof fetch | undefined): Promise<string | null> {
+async function preflight(endpoint: string, model: string, api: JevApi, fetchImpl: typeof fetch | undefined): Promise<string | null> {
   let models: ModelOption[];
   try {
     models = await providerModels(openAiProvider(endpoint, model), fetchImpl);
@@ -185,12 +190,13 @@ async function preflight(endpoint: string, model: string, fetchImpl: typeof fetc
     return error instanceof Error ? error.message : String(error);
   }
   if (models.length && !models.some(({ id }) => id === model || id === `${model}:latest`))
-    return `O modelo "${model}" não está disponível em ${endpoint}. Escolha um da lista ou baixe com: ollama pull ${model}`;
+    return `O modelo "${model}" não está disponível em ${endpoint}. Escolha um da lista${api === "ollama" ? ` ou baixe com: ollama pull ${model}` : " ou carregue-o no servidor"}.`;
   return null;
 }
 
 const testSchema = z.object({
   endpoint: jevEndpointSchema.optional(),
+  api: z.enum(["ollama", "openai"]).optional(),
   model: z.string().trim().min(1).max(150).optional(),
   timeoutMs: z.number().int().min(1_000).max(300_000).optional(),
 });
@@ -198,20 +204,24 @@ const testSchema = z.object({
 export async function jevTest(cwd: string, params: unknown, deps: JevPanelDeps = {}): Promise<JevTestResult> {
   const input = testSchema.parse(params ?? {});
   const saved = effectiveConfig(cwd, deps);
+  const endpoint = input.endpoint ? new URL(input.endpoint).origin : saved.endpoint;
+  // Explicit flavour wins; a different endpoint than the saved one is probed; otherwise the saved one (old configs → ollama).
+  const api: JevApi = input.api ?? (sameEndpoint(endpoint, saved.endpoint) ? resolveApi(saved) : await detectApi(endpoint, deps.fetchImpl ? { fetchImpl: deps.fetchImpl } : {}));
   const config = {
-    endpoint: input.endpoint ? new URL(input.endpoint).origin : saved.endpoint,
+    endpoint, api,
     model: input.model ?? saved.model,
     timeoutMs: input.timeoutMs ?? saved.timeoutMs,
+    ...(deps.fetchImpl ? { fetchImpl: deps.fetchImpl } : {}),
   };
   const now = deps.now ?? (() => performance.now());
-  const base = { at: new Date().toISOString(), model: config.model, endpoint: config.endpoint };
+  const base = { at: new Date().toISOString(), model: config.model, endpoint: config.endpoint, api };
   const finish = (result: Omit<JevTestResult, "at" | "model" | "endpoint">): JevTestResult => {
     const full: JevTestResult = { ...base, ...result };
     try { parts(deps).artifacts.write(lastTestPath(cwd), JSON.stringify(full, null, 2)); } catch { /* best effort */ }
     return full;
   };
 
-  const problem = await preflight(config.endpoint, config.model, deps.fetchImpl);
+  const problem = await preflight(config.endpoint, config.model, api, deps.fetchImpl);
   if (problem) return finish({ ok: false, error: problem });
 
   const started = now();

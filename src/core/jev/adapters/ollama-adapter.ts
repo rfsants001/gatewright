@@ -3,22 +3,11 @@
 // running and configured by the server. Any transport/parse failure degrades to
 // ABSTAIN so a judgment call can never throw into (or block) a gate.
 
-import { ABSTAIN, type JevAdapter, type JevContext, type JevJudgment, type JevVerdict } from "../types.js";
+import { ABSTAIN, type JevAdapter, type JevContext, type JevJudgment } from "../types.js";
+import { coerceJudgment } from "./verdict.js";
 
 const DEFAULT_ENDPOINT = "http://localhost:11434";
 const DEFAULT_TIMEOUT_MS = 20_000;
-
-const VERDICTS: readonly JevVerdict[] = ["approve", "discard", "abstain"];
-
-function coerce(raw: unknown): JevJudgment {
-  if (raw === null || typeof raw !== "object") return ABSTAIN;
-  const r = raw as Record<string, unknown>;
-  const verdict = VERDICTS.includes(r["verdict"] as JevVerdict) ? (r["verdict"] as JevVerdict) : "abstain";
-  const rationale = typeof r["rationale"] === "string" ? r["rationale"] : "";
-  const confidenceRaw = typeof r["confidence"] === "number" ? r["confidence"] : 0;
-  const confidence = Math.min(1, Math.max(0, confidenceRaw));
-  return { verdict, rationale, confidence };
-}
 
 export interface OllamaOptions {
   endpoint?: string;
@@ -52,7 +41,7 @@ export class OllamaAdapter implements JevAdapter {
       if (!res.ok) return ABSTAIN;
       const body = (await res.json()) as { response?: string };
       if (typeof body.response !== "string") return ABSTAIN;
-      return coerce(JSON.parse(body.response));
+      return coerceJudgment(JSON.parse(body.response));
     } catch {
       return ABSTAIN; // network error, timeout, bad JSON → abstain
     } finally {

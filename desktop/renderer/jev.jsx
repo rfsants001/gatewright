@@ -7,6 +7,7 @@ const OTHER = "__other__";
 const FEATURES = [["proportion-gate", "Gate de proporção"], ["completion", "Conclusão"], ["quality", "Qualidade"]];
 export const verdictLabel = { approve: "Aprovaria", discard: "Descartaria", abstain: "Absteve-se" };
 const labelOf = { ollama: "Ollama", lmstudio: "LM Studio" };
+const apiLabel = { ollama: "Ollama", openai: "OpenAI-compatível" };
 
 // Same rule as sameEndpoint() in src/app/jev-panel.ts (the renderer cannot import that server module):
 // localhost, 127.0.0.1 and [::1] are one server; trailing slash ignored; protocol and port must match.
@@ -94,6 +95,7 @@ export function JevPanel({ cwd, request, onSetup, onChanged, onLastTest, reloadK
   // A saved "localhost" endpoint is the detected 127.0.0.1 server: select that option, keep the typed value as saved.
   const match = detected.find((entry) => sameEndpoint(entry.endpoint, endpoint));
   const known = !!match;
+  const api = match?.api ?? (sameEndpoint(status?.config?.endpoint ?? "", endpoint) ? status?.config?.api : undefined);
   const endpointValue = customEndpoint || (endpoint && !known) ? OTHER : match?.endpoint ?? endpoint;
   const list = models?.list ?? [];
   const modelKnown = !model || list.some(({ id }) => id === model);
@@ -103,7 +105,7 @@ export function JevPanel({ cwd, request, onSetup, onChanged, onLastTest, reloadK
   function payload(overrides = {}) {
     const limits = Object.fromEntries(Object.entries(budget).filter(([, value]) => value !== "" && Number.isFinite(Number(value))).map(([key, value]) => [key, Math.max(0, Math.round(Number(value)))]));
     const seconds = Number(timeoutSec);
-    return { cwd, endpoint: endpoint.trim(), model: model.trim(), enabled, ...(Object.keys(limits).length ? { budget: limits } : {}),
+    return { cwd, endpoint: endpoint.trim(), model: model.trim(), enabled, ...(api ? { api } : {}), ...(Object.keys(limits).length ? { budget: limits } : {}),
       ...(Number.isFinite(seconds) && seconds >= 1 ? { timeoutMs: Math.round(seconds * 1000) } : {}), ...overrides };
   }
 
@@ -132,7 +134,7 @@ export function JevPanel({ cwd, request, onSetup, onChanged, onLastTest, reloadK
     setMessage(null);
     setTest(null);
     const seconds = Number(timeoutSec);
-    const result = await request("jev.test", { cwd, endpoint: endpoint.trim(), model: model.trim(), ...(Number.isFinite(seconds) && seconds >= 1 ? { timeoutMs: Math.round(seconds * 1000) } : {}) });
+    const result = await request("jev.test", { cwd, endpoint: endpoint.trim(), model: model.trim(), ...(api ? { api } : {}), ...(Number.isFinite(seconds) && seconds >= 1 ? { timeoutMs: Math.round(seconds * 1000) } : {}) });
     setBusy("");
     if (!result.ok) { setMessage({ tone: "error", text: result.error }); return; }
     setTest(result.data);
@@ -168,6 +170,7 @@ export function JevPanel({ cwd, request, onSetup, onChanged, onLastTest, reloadK
             {(customEndpoint || (endpoint && !known)) && <input type="url" value={endpoint} placeholder="http://127.0.0.1:11434" aria-label="Endereço do endpoint"
               onChange={(event) => { setEndpoint(event.target.value); setModel(""); }} />}
             <small>Só endereços locais (127.0.0.1 ou localhost).</small>
+            {api && <span className="tag">API: {apiLabel[api]}</span>}
           </label>
           <label>Modelo
             <select value={otherModel ? OTHER : model} aria-busy={!models} disabled={!models} onChange={(event) => {
