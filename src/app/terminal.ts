@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { applyPlan, planHooks, planMcp, type WritePlan } from "../core/init/config-writers.js";
+import { approvedPluginHooks, type ManagedPluginHook } from "../core/plugins/hooks.js";
 import { managedMcpServers, mcpEntry } from "../core/integrations/managed-mcp.js";
 import { gateHookCommand, gateLauncher, gateRuntimeEnvironment, gateScript, gateServeInvocation } from "../core/init/gate-bin.js";
 
@@ -81,11 +82,32 @@ export const gatewright = async () => ({
 `;
 }
 
+// Host events a plugin hook can ride on, per host. OpenCode has none: its hooks are a generated JS
+// plugin that only bridges to the gates, with no shell-command block to put a plugin command in.
+const CODEX_EVENTS = ["PreToolUse", "PostToolUse", "Stop", "SubagentStop"];
+const GEMINI_EVENTS: Record<string, string> = { PreToolUse: "BeforeTool", PostToolUse: "AfterTool", Stop: "AfterAgent" };
+const GEMINI_PLUGIN_PREFIX = "gatewright-plugin:";
+
+/** Approved plugin hooks the host can carry; the rest are reported by pluginHooksSkipped. */
+export function pluginHooksForHost(cwd: string, host: TerminalHost): ManagedPluginHook[] {
+  const all = approvedPluginHooks(cwd);
+  if (host === "claude-code") return all;
+  if (host === "codex") return all.filter((h) => CODEX_EVENTS.includes(h.event));
+  if (host === "gemini") return all.filter((h) => h.event in GEMINI_EVENTS);
+  return [];
+}
+
+export function pluginHooksSkipped(cwd: string, host: TerminalHost): ManagedPluginHook[] {
+  const carried = new Set(pluginHooksForHost(cwd, host).map((h) => h.key + h.pluginId));
+  return approvedPluginHooks(cwd).filter((h) => !carried.has(h.key + h.pluginId));
+}
+
 export function planTerminal(cwd: string, host: TerminalHost): WritePlan[] {
   const invocation = gateServeInvocation(cwd);
+  const pluginHooks = pluginHooksForHost(cwd, host);
   const servers = Object.entries(managedMcpServers(cwd));
   if (host === "claude-code") {
-    return [planHooks(join(cwd, ".claude", "settings.json")), planMcp(join(cwd, ".mcp.json"), false, cwd, Object.fromEntries(servers.map(([name, server]) => [name, mcpEntry(server)])))];
+    return [planHooks(join(cwd, ".claude", "settings.json"), false, pluginHooks), planMcp(join(cwd, ".mcp.json"), false, cwd, Object.fromEntries(servers.map(([name, server]) => [name, mcpEntry(server)])))];
   }
   if (host === "codex") {
     const path = join(cwd, ".codex", "config.toml");
@@ -95,13 +117,18 @@ export function planTerminal(cwd: string, host: TerminalHost): WritePlan[] {
     const hook = JSON.stringify(gateHookCommand("codex"));
     const hookTables = ["PreToolUse", "PostToolUse", "Stop", "SubagentStop"].map((event) =>
       `[[hooks.${event}]]\n[[hooks.${event}.hooks]]\ntype = "command"\ncommand = ${hook}\n`).join("\n");
+    const pluginTables = pluginHooks.map((h) => {
+      const matcher = h.matcher ? `matcher = ${JSON.stringify(h.matcher)}\n` : "";
+      const commands = h.commands.map((c) => `[[hooks.${h.event}.hooks]]\ntype = "command"\ncommand = ${JSON.stringify(c)}\n`).join("");
+      return `# plugin ${h.pluginId}/${h.key}\n[[hooks.${h.event}]]\n${matcher}${commands}`;
+    }).join("\n");
     const serverTables = servers.map(([name, server]) => {
       const attributes = server.type === "http" ? `url = ${JSON.stringify(server.url)}`
         : `command = ${JSON.stringify(server.command)}\nargs = ${JSON.stringify(server.args)}`;
       return `[mcp_servers.${name}]\n${attributes}\n\n`;
     }).join("");
     const runtimeEnv = invocation.env ? `env = { ELECTRON_RUN_AS_NODE = "1" }\n` : "";
-    const managed = `${start}\n[mcp_servers.gatewright]\ncommand = ${JSON.stringify(invocation.command)}\nargs = ${JSON.stringify(invocation.args)}\nrequired = true\n${runtimeEnv}\n${serverTables}${hookTables}${end}\n`;
+    const managed = `${start}\n[mcp_servers.gatewright]\ncommand = ${JSON.stringify(invocation.command)}\nargs = ${JSON.stringify(invocation.args)}\nrequired = true\n${runtimeEnv}\n${serverTables}${hookTables}${pluginTables ? `\n${pluginTables}` : ""}${end}\n`;
     const block = /# BEGIN GATEWRIGHT MCP\n[\s\S]*?\n# END GATEWRIGHT MCP\n?/;
     const unmanaged = source.replace(block, "");
     if (/^\s*\[+\s*mcp_servers\s*\.\s*["']?gatewright\b/m.test(unmanaged) ||
@@ -136,15 +163,20 @@ export function planTerminal(cwd: string, host: TerminalHost): WritePlan[] {
   const mcpServers = mergeEntry(mergeManagedEntries(config.mcpServers, extra), { gatewright: invocation });
   const hooks = mergeEntry(config.hooks, {});
   const command = gateHookCommand("gemini");
+  const isOurs = (name: unknown): boolean => name === "gatewright" || (typeof name === "string" && name.startsWith(GEMINI_PLUGIN_PREFIX));
   for (const event of ["BeforeTool", "AfterTool", "AfterAgent"]) {
     const groups = hooks[event] ?? [];
     if (!Array.isArray(groups)) throw new Error(`Invalid Gemini hook groups for ${event}`);
     const retained = groups.flatMap((group: { hooks?: Array<{ name?: string }> }) => {
       if (!Array.isArray(group?.hooks)) return [group];
-      const entries = group.hooks.filter((hook) => hook?.name !== "gatewright");
+      const entries = group.hooks.filter((hook) => !isOurs(hook?.name));
       return entries.length ? [{ ...group, hooks: entries }] : [];
     });
-    hooks[event] = [...retained, { hooks: [{ type: "command", name: "gatewright", command }] }];
+    const plugin = pluginHooks.filter((h) => GEMINI_EVENTS[h.event] === event).map((h) => ({
+      ...(h.matcher ? { matcher: h.matcher } : {}),
+      hooks: h.commands.map((c) => ({ type: "command", name: `${GEMINI_PLUGIN_PREFIX}${h.pluginId}/${h.key}`, command: c })),
+    }));
+    hooks[event] = [...retained, { hooks: [{ type: "command", name: "gatewright", command }] }, ...plugin];
   }
   return [writePlan(path, JSON.stringify({ ...config, mcpServers, hooks }, null, 2) + "\n", "Registrar MCP e hooks no Gemini CLI.")];
 }

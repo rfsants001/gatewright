@@ -88,7 +88,28 @@ export function PluginCard({ card, busy, onToggle, onDetails }) {
 
 // ── Details ──────────────────────────────────────────────────────────────────
 
-export function ItemGroup({ kind, items, busyKey, onToggle }) {
+const hookWhere = (hook) => hook ? `${hook.event}${hook.matcher ? ` · ${hook.matcher}` : ""}` : "";
+
+/** Confirmation for one hook (PL-08): what runs, and what it collides with. Nothing changes until "Aprovar". */
+export function HookApprovalDialog({ item, review, busy, error, onClose, onApprove }) {
+  const hook = review.hook;
+  const conflicts = review.conflicts ?? [];
+  return <ModalDialog title="Aprovar hook" summary={`${item.name} · roda no evento ${hookWhere(hook)}`} className="plugin-dialog" busy={busy} onClose={onClose}
+    actions={<button type="button" className="primary" disabled={busy} onClick={onApprove}>{busy ? "Aprovando…" : "Aprovar hook"}</button>}>
+    {error && <p className="form-error" role="alert">{error}</p>}
+    <p>Estes comandos passam a rodar na sua máquina, no host conectado, sempre que o evento acontecer. Só aprove se você confia no plugin.</p>
+    <strong>Comandos ({hook.commands.length})</strong>
+    <ul className="asset-list">{hook.commands.map((command) => <li key={command}><code>{command}</code></li>)}</ul>
+    {conflicts.length > 0
+      ? <div role="alert" className="notice"><strong>Conflitos ({conflicts.length})</strong>
+          <ul className="asset-list">{conflicts.map((conflict) => <li key={conflict.message}><Badge tone="error">{conflict.kind === "gatewright" ? "Gatewright" : "Outro plugin"}</Badge> {conflict.message}</li>)}</ul>
+          <small>Os gates do Gatewright sempre rodam e não podem ser desligados por um plugin. Em conflito com outro plugin, desligue um dos dois hooks se não quiser os dois no mesmo evento.</small>
+        </div>
+      : <p className="notice" role="status">Nenhum conflito com os gates do Gatewright nem com outros plugins.</p>}
+  </ModalDialog>;
+}
+
+export function ItemGroup({ kind, items, busyKey, onToggle, onApprove }) {
   const [shown, setShown] = useState(PAGE);
   useEffect(() => { setShown(PAGE); }, [items.length]);
   const visible = items.slice(0, shown);
@@ -98,7 +119,7 @@ export function ItemGroup({ kind, items, busyKey, onToggle }) {
       {visible.map((item) => <li key={item.key}>
         <span className="plugin-item-name"><strong>{item.name}</strong>{item.description && <small>{item.description}</small>}</span>
         {kind === "hook"
-          ? <span className="tag">Desligado · aprovação na F5</span>
+          ? <HookRow item={item} busy={busyKey === item.key} onToggle={onToggle} onApprove={onApprove} />
           : <PluginSwitch checked={item.enabled} busy={busyKey === item.key}
               label={`${item.enabled ? "Desligar" : "Ligar"} ${item.name}`} onChange={(next) => onToggle(item, next)} />}
       </li>)}
@@ -107,6 +128,18 @@ export function ItemGroup({ kind, items, busyKey, onToggle }) {
       Mostrar mais ({items.length - shown} restantes)
     </button>}
   </section>;
+}
+
+function HookRow({ item, busy, onToggle, onApprove }) {
+  const conflicts = item.conflicts ?? [];
+  return <span className="plugin-hook">
+    <small>{hookWhere(item.hook)}</small>
+    {item.hook?.commands.map((command) => <code key={command}>{command}</code>)}
+    {conflicts.length > 0 && <Badge tone="error">{conflicts.length === 1 ? "1 conflito" : `${conflicts.length} conflitos`}</Badge>}
+    {item.enabled
+      ? <PluginSwitch checked busy={busy} label={`Desligar ${item.name}`} onChange={(next) => onToggle(item, next)} />
+      : <button type="button" disabled={busy} aria-label={`Aprovar hook ${item.name}…`} onClick={() => onApprove(item)}>Aprovar hook…</button>}
+  </span>;
 }
 
 function DiffList({ title, items, tone }) {
@@ -127,6 +160,8 @@ export function PluginDetailsDialog({ cwd, card, request, onClose, onChanged, on
   const [working, setWorking] = useState(false);
   const [confirmLicense, setConfirmLicense] = useState(false);
   const [notice, setNotice] = useState("");
+  const [approval, setApproval] = useState(null); // { item, review }
+  const [approving, setApproving] = useState(false);
 
   useEffect(() => {
     let live = true;
@@ -143,6 +178,26 @@ export function PluginDetailsDialog({ cwd, card, request, onClose, onChanged, on
     const result = await request("plugins.item.toggle", { cwd, id: card.id, key: item.key, enabled });
     setBusyKey("");
     if (!result.ok) return setError(result.error);
+    setDetail(result.data.detail);
+    if (result.data.needsHostReapply) onReapply();
+    onChanged();
+  }
+
+  async function askApproval(item) {
+    setBusyKey(item.key); setError("");
+    const result = await request("plugins.item.toggle", { cwd, id: card.id, key: item.key, enabled: true });
+    setBusyKey("");
+    if (!result.ok) return setError(result.error);
+    if (result.data.needsApproval) return setApproval({ item, review: result.data, error: "" });
+    setDetail(result.data.detail); // already approved elsewhere
+    onChanged();
+  }
+  async function approveHook() {
+    setApproving(true);
+    const result = await request("plugins.item.toggle", { cwd, id: card.id, key: approval.item.key, enabled: true, approve: true });
+    setApproving(false);
+    if (!result.ok) return setApproval({ ...approval, error: result.error });
+    setApproval(null);
     setDetail(result.data.detail);
     if (result.data.needsHostReapply) onReapply();
     onChanged();
@@ -226,8 +281,10 @@ export function PluginDetailsDialog({ cwd, card, request, onClose, onChanged, on
       </div>
       <p className="lib-count" role="status">{matched} de {detail.items.length} itens</p>
       {groups.length === 0 && <p>Nenhum item encontrado.</p>}
-      {groups.map(([kind, list]) => <ItemGroup key={kind} kind={kind} items={list} busyKey={busyKey} onToggle={toggleItem} />)}
+      {groups.map(([kind, list]) => <ItemGroup key={kind} kind={kind} items={list} busyKey={busyKey} onToggle={toggleItem} onApprove={askApproval} />)}
     </>}
+    {approval && <HookApprovalDialog item={approval.item} review={approval.review} busy={approving} error={approval.error}
+      onClose={() => { if (!approving) setApproval(null); }} onApprove={approveHook} />}
     {mode === "update" && preview && <>
       <p><strong>{preview.upToDate ? "Já está na versão mais recente." : `${preview.from.ref.slice(0, 12)} → ${preview.to.ref.slice(0, 12)}`}</strong></p>
       {!preview.upToDate && <>

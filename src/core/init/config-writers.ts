@@ -4,6 +4,7 @@
 
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
+import type { ManagedPluginHook } from "../plugins/hooks.js";
 import { gateHookCommand, gateServeInvocation, isGateHookCommand } from "./gate-bin.js";
 
 export type WriteAction = "create" | "merge" | "noop";
@@ -43,7 +44,21 @@ const HOOK_EVENTS = ["PreToolUse", "PostToolUse", "Stop", "SubagentStop"] as con
 
 interface HookGroup {
   matcher?: string;
+  /** Present on groups Gatewright wrote for an approved plugin hook: "<plugin id>/<item key>". */
+  gatewrightPlugin?: string;
   hooks?: { type?: string; command?: string }[];
+}
+
+/** Marker of a managed plugin group, so it can be found and removed without touching hand-written ones. */
+export const PLUGIN_HOOK_MARKER = "gatewrightPlugin";
+const isPluginGroup = (group: HookGroup): boolean => typeof group?.[PLUGIN_HOOK_MARKER] === "string";
+
+function pluginGroup(hook: ManagedPluginHook): HookGroup {
+  return {
+    ...(hook.matcher ? { matcher: hook.matcher } : {}),
+    [PLUGIN_HOOK_MARKER]: `${hook.pluginId}/${hook.key}`,
+    hooks: hook.commands.map((command) => ({ type: "command", command })),
+  };
 }
 
 function groupHasGateHook(group: HookGroup): boolean {
@@ -54,8 +69,13 @@ function groupHasGateHook(group: HookGroup): boolean {
  * Ensure every lifecycle event runs our hook, using an absolute invocation that works
  * without `gate` on PATH. Normalizes: any existing gate-hook entry (bare or absolute)
  * is replaced with the current correct command, so a stale `gate hook` gets upgraded.
+ *
+ * `pluginHooks` (approved plugin hooks) are written after the gate hook of their event, in
+ * groups carrying PLUGIN_HOOK_MARKER. Passing the list (even empty) makes it authoritative:
+ * marked groups no longer in it are removed. Omitting it leaves marked groups as they are.
+ * Groups without the marker (hand-written) are never touched.
  */
-export function planHooks(settingsPath: string, force = false): WritePlan {
+export function planHooks(settingsPath: string, force = false, pluginHooks?: ManagedPluginHook[]): WritePlan {
   const read = readJson(settingsPath);
   if ("ok" in read && !read.ok) return unparseableNoop(settingsPath, "hooks");
 
@@ -63,13 +83,24 @@ export function planHooks(settingsPath: string, force = false): WritePlan {
   const hooks = { ...((base["hooks"] as Record<string, unknown>) ?? {}) };
   const command = gateHookCommand();
   const changed: string[] = [];
+  const pluginLines: string[] = [];
 
-  for (const event of HOOK_EVENTS) {
+  const events: string[] = [...HOOK_EVENTS];
+  if (pluginHooks) {
+    for (const event of [...Object.keys(hooks), ...pluginHooks.map((h) => h.event)]) if (!events.includes(event)) events.push(event);
+  }
+  for (const event of events) {
+    const isGate = (HOOK_EVENTS as readonly string[]).includes(event);
     const groups = Array.isArray(hooks[event]) ? (hooks[event] as HookGroup[]) : [];
-    const kept = groups.filter((g) => !groupHasGateHook(g));
-    const next = [...kept, { hooks: [{ type: "command", command }] }];
-    if (JSON.stringify(groups) !== JSON.stringify(next)) changed.push(event);
-    hooks[event] = next;
+    const handWritten = groups.filter((g) => !groupHasGateHook(g) && !isPluginGroup(g));
+    const managed = pluginHooks ? pluginHooks.filter((h) => h.event === event).map(pluginGroup) : groups.filter(isPluginGroup);
+    if (!isGate && !pluginHooks) continue;
+    const next = [...handWritten, ...(isGate ? [{ hooks: [{ type: "command", command }] }] : []), ...managed];
+    if (JSON.stringify(groups) !== JSON.stringify(next)) {
+      changed.push(event);
+      if (pluginHooks) pluginLines.push(`~ hooks.${event} → ${managed.length} plugin hook(s) after the gate`);
+    }
+    if (next.length || Array.isArray(hooks[event])) hooks[event] = next;
   }
 
   const next = { ...base, hooks };
@@ -82,7 +113,7 @@ export function planHooks(settingsPath: string, force = false): WritePlan {
     path: settingsPath,
     action,
     summary: `${action === "create" ? "create settings and wire" : "wire"} ${changed.length} hook event(s)`,
-    preview: changed.map((e) => `+ hooks.${e} → ${command}`),
+    preview: [...changed.filter((e) => (HOOK_EVENTS as readonly string[]).includes(e)).map((e) => `+ hooks.${e} → ${command}`), ...pluginLines],
     nextContent: serialize(next),
   };
 }

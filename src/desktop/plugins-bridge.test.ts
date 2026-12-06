@@ -43,7 +43,7 @@ function localPlugin(withMcp = false): string {
   put(dir, "package.json", JSON.stringify({ name: "my-plugin", version: "1.0.0", license: "MIT" }));
   put(dir, "skills/alpha/SKILL.md", skill("alpha"));
   put(dir, "skills/beta/SKILL.md", skill("beta"));
-  put(dir, "hooks/hooks.json", JSON.stringify({ hooks: { Stop: [{ hooks: [{}] }] } }));
+  put(dir, "hooks/hooks.json", JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: "command", command: "echo ${CLAUDE_PLUGIN_ROOT}/stop.sh" }] }] } }));
   if (withMcp) put(dir, ".mcp.json", JSON.stringify({ mcpServers: { demo: { command: "node" } } }));
   return dir;
 }
@@ -84,7 +84,7 @@ describe("plugins bridge", () => {
     await expect(call("plugins.detail", { id: "jev" })).rejects.toThrow(/Sem detalhes/);
   });
 
-  it("propose a local folder, apply it, list it, refuse hook ON, then remove", async () => {
+  it("propose a local folder, apply it, list it, gate hook approval, then remove", async () => {
     const dir = localPlugin(true);
     const { proposed, applied } = await install(dir);
     expect(proposed.preview.counts).toMatchObject({ skill: 2, hook: 1, mcp: 1 });
@@ -95,7 +95,21 @@ describe("plugins bridge", () => {
     expect(detail.canRemove).toBe(true);
     const hook = detail.items.find((i) => i.kind === "hook")!;
     expect(hook.enabled).toBe(false);
-    await expect(call("plugins.item.toggle", { id: applied.id, key: hook.key, enabled: true })).rejects.toThrow("Hooks de plugin são aprovados um a um (fase F5).");
+    expect(hook.hook).toMatchObject({ event: "Stop", commands: ["echo ${CLAUDE_PLUGIN_ROOT}/stop.sh"] });
+    expect(hook.conflicts).toEqual([expect.objectContaining({ kind: "gatewright", event: "Stop", message: "mesmo evento que os gates do Gatewright: Stop" })]);
+
+    // ON without approval changes nothing and returns what the person must see
+    const ask = await call<{ needsApproval?: boolean; hook: { event: string; commands: string[] }; conflicts: { kind: string }[] }>("plugins.item.toggle", { id: applied.id, key: hook.key, enabled: true });
+    expect(ask).toMatchObject({ needsApproval: true, hook: { event: "Stop" }, conflicts: [{ kind: "gatewright" }] });
+    expect((await call<PluginDetail>("plugins.detail", { id: applied.id })).items.find((i) => i.kind === "hook")!.enabled).toBe(false);
+    // approve → on, host needs reapply
+    const on = await call<{ detail: PluginDetail; needsHostReapply: boolean }>("plugins.item.toggle", { id: applied.id, key: hook.key, enabled: true, approve: true });
+    expect(on.needsHostReapply).toBe(true);
+    expect(on.detail.items.find((i) => i.kind === "hook")!.enabled).toBe(true);
+    // OFF is always allowed, no approval
+    const off = await call<{ detail: PluginDetail; needsHostReapply: boolean }>("plugins.item.toggle", { id: applied.id, key: hook.key, enabled: false });
+    expect(off.detail.items.find((i) => i.kind === "hook")!.enabled).toBe(false);
+    expect(off.needsHostReapply).toBe(true);
 
     const mcp = detail.items.find((i) => i.kind === "mcp")!;
     const mcpOff = await call<{ needsHostReapply: boolean }>("plugins.item.toggle", { id: applied.id, key: mcp.key, enabled: false });

@@ -7,6 +7,7 @@ import { FileArtifactStore } from "../core/artifact-store/artifact-store.js";
 import { JevConfigStore } from "../core/jev/config-store.js";
 import { ModuleRegistry } from "../core/integrations/modules.js";
 import { pluginCards, type PluginCard } from "../core/plugins/cards.js";
+import { conflictsForHook, pluginHookSpecs, type HookConflict } from "../core/plugins/hooks.js";
 import { applyInstall, proposeInstall } from "../core/plugins/install.js";
 import { lockPath, readLock, verifyEntry } from "../core/plugins/lock.js";
 import { applyRemove, proposeRemove } from "../core/plugins/remove.js";
@@ -23,11 +24,26 @@ export interface PluginCardView extends PluginCard {
   hooksPending?: number;
 }
 
+export interface PluginItemConflict { kind: "gatewright" | "plugin"; event: string; matcher?: string; message: string }
+
+export interface PluginHookInfo { event: string; matcher?: string; commands: string[] }
+
+export interface PluginDetailItem {
+  kind: ContentKind; id: string; key: ItemKey; name: string; description?: string; enabled: boolean;
+  /** Hooks only: what the hook is and what approving it would collide with (PL-08). */
+  hook?: PluginHookInfo;
+  conflicts?: PluginItemConflict[];
+}
+
+export type ItemToggleResult =
+  | { detail: PluginDetail; needsHostReapply: boolean }
+  | { needsApproval: true; hook: PluginHookInfo; conflicts: PluginItemConflict[] };
+
 export interface PluginDetail {
   card: PluginCardView;
   author?: string;
   source: PluginSource;
-  items: { kind: ContentKind; id: string; key: ItemKey; name: string; description?: string; enabled: boolean }[];
+  items: PluginDetailItem[];
   canRemove: boolean;
 }
 
@@ -50,6 +66,13 @@ export const pluginMethods = [
 
 const hasHostContent = (manifest: PluginManifest | undefined): boolean =>
   !!manifest && (manifest.content.counts.mcp > 0 || manifest.content.counts.hook > 0);
+
+const hookInfo = (spec: { event: string; matcher?: string | undefined; commands: string[] }): PluginHookInfo =>
+  ({ event: spec.event, ...(spec.matcher !== undefined ? { matcher: spec.matcher } : {}), commands: spec.commands });
+
+const conflictList = (list: HookConflict[]): PluginItemConflict[] => list.map((c) => ({
+  kind: c.kind, event: c.event, ...(c.matcher !== undefined ? { matcher: c.matcher } : {}), message: c.message,
+}));
 
 export function createPluginsBridge(deps: PluginsBridgeDeps) {
   const config = deps.config ?? new ConfigStore(new FileArtifactStore());
@@ -81,14 +104,19 @@ export function createPluginsBridge(deps: PluginsBridgeDeps) {
     if (!card || !manifest) throw new Error("Sem detalhes para este tipo");
     const state = pluginStates(cwd, config).find((s) => s.id === id);
     const dflt = defaultEnabledFor(manifest);
+    const specs = new Map(pluginHookSpecs(manifest).map((spec) => [spec.key, spec]));
     const out: PluginDetail = {
       card,
       source: manifest.source,
-      items: manifest.content.items.map((item) => ({
-        kind: item.kind, id: item.id, key: itemKey(item), name: item.name,
-        ...(item.description !== undefined ? { description: item.description } : {}),
-        enabled: isItemEnabled(item, state, dflt),
-      })),
+      items: manifest.content.items.map((item): PluginDetailItem => {
+        const spec = item.kind === "hook" ? specs.get(itemKey(item)) : undefined;
+        return {
+          kind: item.kind, id: item.id, key: itemKey(item), name: item.name,
+          ...(item.description !== undefined ? { description: item.description } : {}),
+          enabled: isItemEnabled(item, state, dflt),
+          ...(spec ? { hook: hookInfo(spec), conflicts: conflictList(conflictsForHook(cwd, { pluginId: id, key: spec.key })) } : {}),
+        };
+      }),
       canRemove: manifest.source.kind !== "builtin",
     };
     if (manifest.author !== undefined) out.author = manifest.author;
@@ -123,12 +151,18 @@ export function createPluginsBridge(deps: PluginsBridgeDeps) {
     return { cards: cards(cwd), needsHostReapply };
   }
 
-  function itemToggle(cwd: string, id: string, key: string, enabled: boolean): { detail: PluginDetail; needsHostReapply: boolean } {
+  function itemToggle(cwd: string, id: string, key: string, enabled: boolean, approve: boolean): ItemToggleResult {
     const manifest = pluginById(id);
     if (!manifest) throw new Error("Esse plugin não está instalado.");
     const item = manifest.content.items.find((i) => itemKey(i) === key);
     if (!item) throw new Error("Esse item não existe neste plugin.");
-    if (item.kind === "hook" && enabled) throw new Error("Hooks de plugin são aprovados um a um (fase F5).");
+    if (item.kind === "hook" && enabled) {
+      const spec = pluginHookSpecs(manifest).find((s) => s.key === itemKey(item));
+      if (!spec || spec.commands.length === 0) throw new Error("Este hook não tem comando para executar.");
+      if (!approve) {
+        return { needsApproval: true, hook: hookInfo(spec), conflicts: conflictList(conflictsForHook(cwd, { pluginId: id, key: spec.key })) };
+      }
+    }
     setItemEnabled(cwd, id, itemKey(item), enabled, { store: config });
     return { detail: detail(cwd, id), needsHostReapply: item.kind === "mcp" || item.kind === "hook" };
   }
@@ -160,8 +194,8 @@ export function createPluginsBridge(deps: PluginsBridgeDeps) {
         return toggle(cwd, id, enabled);
       }
       case "plugins.item.toggle": {
-        const { id, key, enabled } = idParams.extend({ key: z.string().min(1), enabled: z.boolean() }).parse(params);
-        return itemToggle(cwd, id, key, enabled);
+        const { id, key, enabled, approve } = idParams.extend({ key: z.string().min(1), enabled: z.boolean(), approve: z.boolean().optional() }).parse(params);
+        return itemToggle(cwd, id, key, enabled, approve === true);
       }
       case "plugins.propose": return propose(cwd, cwdOnly.extend({ input: z.string().trim().min(1).max(2000) }).parse(params).input);
       case "plugins.apply": {

@@ -699,6 +699,9 @@ summary { color: var(--accent); cursor: pointer; }
 .plugin-items li + li { border-top: 1px solid var(--line); }
 .plugin-item-name { display: grid; min-width: 0; overflow-wrap: anywhere; }
 .plugin-item-name small { color: var(--muted); font-size: 11px; }
+.plugin-hook { display: grid; justify-items: end; gap: 4px; min-width: 0; max-width: 60%; text-align: right; }
+.plugin-hook small { color: var(--muted); font-size: 11px; }
+.plugin-hook code { max-width: 100%; overflow-wrap: anywhere; font-size: 11px; }
 .plugin-review { display: grid; gap: 6px; margin-top: 10px; }
 @media (max-width: 480px) {
   .plugin-items li { flex-wrap: wrap; }
