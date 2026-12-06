@@ -15,6 +15,7 @@ import { GateSculpture } from "./gate-sculpture.jsx";
 import { CostTimeline, Usage } from "./usage.jsx";
 import { EnvironmentPanel, unavailableReason } from "./environment.jsx";
 import { SetupDialog } from "./setup.jsx";
+import { PluginsPanel } from "./plugins.jsx";
 import { JevPanel, jevTestSummary, verdictLabel } from "./jev.jsx";
 import { envLabel, RuntimeInstallPrompt, WslPanel } from "./wsl.jsx";
 
@@ -769,6 +770,7 @@ function IntegrationsPage({ cwd, cwdRef: cwdRefProp, data, operations, opsRef, s
     {proposal && renderInstallColumn()}
 
     {operationNotice && <p role="status" className="notice">{operationNotice}</p>}
+    <PluginsPanel cwd={cwd} request={bridgeRequest} onChanged={() => void refresh()} />
     <EnvironmentPanel environment={data.environment} operations={data.environment?.operations} request={bridgeRequest} onRefreshed={() => refresh()}
       onSetup={onSetup} onOpenOperation={onSetupOperation} />
     {!!operations.length && <section className="surface section"><header className="panel-heading"><div><h2>Histórico de instalações</h2><p>Reabra etapas e confira recursos antes de repetir uma receita.</p></div></header><div className="table-wrap" tabIndex={0} role="region" aria-label="Configurações e projetos"><table><thead><tr><th>Operação</th><th>Estado</th><th>Atualizada</th><th>Ação</th></tr></thead><tbody>{operations.map((op) => <tr key={op.id}><th>{op.recipeKind}<small className="path-value"> · {op.id.slice(0, 8)}</small></th><td>{({ succeeded: "Concluída", partial: "Verificar recursos", failed: "Encerrada com falha", reverted: "Recursos removidos", running: "Em andamento", pending: "Pendente" })[op.status]}</td><td>{new Date(op.updatedAt).toLocaleString("pt-BR")}</td><td><button onClick={() => onOperation(op)}>Ver operação</button></td></tr>)}</tbody></table></div></section>}

@@ -214,6 +214,7 @@ try {
     ["map", "Projeto", "Mapa", ".map-node"],
     ["tasks", "Tarefas", null, ".execution-grid"],
     ["costs", "Custos", null, ".attribution-bars"],
+    ["plugins", "Integrações", null, ".plugin-grid"],
     ["connections", "Integrações", null, ".settings-grid"],
     ["environment", "Integrações", null, "#environment-title"],
     ["agents", "Agentes", null, ".agent-split"],
@@ -230,6 +231,8 @@ try {
     ["task-detail", "Tarefas", null, "Ver tarefa"],
     // The CI runners lack at least Ollama and the Gemini/OpenCode hosts, so the button is there.
     ["setup-dialog", "Integrações", null, "Configurar automaticamente"],
+    // Built-in plugins sort first, so the first Detalhes button is the essentials card.
+    ["plugin-details", "Integrações", null, "Detalhes"],
   ]) {
     await app.click(page, ".app-nav button");
     if (section) await app.click(section, ".project-sections button");
@@ -241,6 +244,7 @@ try {
     if (name === "setup-dialog") {
       await app.waitFor("document.querySelector('.setup-dialog .dialog-content[aria-busy=false]') !== null");
     }
+    if (name === "plugin-details") await app.waitFor("document.querySelector('.plugin-dialog .plugin-facts') !== null");
     for (const [width, height] of sizes) await check(name, width, height);
     await app.call("Input.dispatchKeyEvent", {
       type: "keyDown",
