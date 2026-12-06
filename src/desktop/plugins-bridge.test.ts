@@ -1,0 +1,146 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { ConfigStore } from "../core/config/config-store.js";
+import { FileArtifactStore } from "../core/artifact-store/artifact-store.js";
+import { enabledPluginSkills } from "../core/plugins/skills.js";
+import { ESSENTIALS_ID } from "../core/plugins/builtin.js";
+import type { Change } from "../app/customize.js";
+import { createPluginsBridge, type PluginCardView, type PluginDetail } from "./plugins-bridge.js";
+
+const ENV = ["GATEWRIGHT_HOME", "GATEWRIGHT_PROJECTS", "GATEWRIGHT_JEV_CONFIG"] as const;
+const prev: Record<string, string | undefined> = {};
+let tmp: string;
+let cwd: string;
+let busy = false;
+let proposals: Map<string, { cwd: string; change: Change }>;
+let bridge: ReturnType<typeof createPluginsBridge>;
+
+beforeEach(() => {
+  tmp = mkdtempSync(join(tmpdir(), "gw-plugins-bridge-"));
+  for (const k of ENV) prev[k] = process.env[k];
+  process.env.GATEWRIGHT_HOME = join(tmp, "home");
+  process.env.GATEWRIGHT_PROJECTS = join(tmp, "projects.json");
+  process.env.GATEWRIGHT_JEV_CONFIG = join(tmp, "jev.config.json");
+  cwd = join(tmp, "project");
+  mkdirSync(cwd, { recursive: true });
+  busy = false;
+  proposals = new Map();
+  bridge = createPluginsBridge({ proposals, busy: () => busy });
+});
+afterEach(() => {
+  for (const k of ENV) { if (prev[k] === undefined) delete process.env[k]; else process.env[k] = prev[k]; }
+  rmSync(tmp, { recursive: true, force: true });
+});
+
+const call = <T>(method: string, params: Record<string, unknown> = {}) => bridge.call(method, { cwd, ...params }) as Promise<T>;
+const put = (root: string, rel: string, text: string) => { const f = join(root, rel); mkdirSync(dirname(f), { recursive: true }); writeFileSync(f, text); };
+const skill = (n: string) => `---\nname: ${n}\ndescription: does ${n}\n---\nbody\n`;
+
+function localPlugin(withMcp = false): string {
+  const dir = join(tmp, "my-plugin");
+  put(dir, "package.json", JSON.stringify({ name: "my-plugin", version: "1.0.0", license: "MIT" }));
+  put(dir, "skills/alpha/SKILL.md", skill("alpha"));
+  put(dir, "skills/beta/SKILL.md", skill("beta"));
+  put(dir, "hooks/hooks.json", JSON.stringify({ hooks: { Stop: [{ hooks: [{}] }] } }));
+  if (withMcp) put(dir, ".mcp.json", JSON.stringify({ mcpServers: { demo: { command: "node" } } }));
+  return dir;
+}
+
+async function install(dir: string) {
+  const proposed = await call<{ kind: string; revision: string; preview: { id: string; counts: Record<string, number> } }>("plugins.propose", { input: dir });
+  expect(proposed.kind).toBe("plugin");
+  const applied = await call<{ id: string; cards: PluginCardView[] }>("plugins.apply", { revision: proposed.revision });
+  return { proposed, applied };
+}
+
+describe("plugins bridge", () => {
+  it("lists essentials and Jev cards on a fresh project", async () => {
+    const { cards } = await call<{ cards: PluginCardView[] }>("plugins.list");
+    const essentials = cards.find((c) => c.id === ESSENTIALS_ID);
+    expect(essentials).toMatchObject({ kind: "plugin", enabled: true, canToggle: true, lockStatus: "builtin" });
+    expect(cards.find((c) => c.id === "jev")).toMatchObject({ kind: "jev", enabled: false });
+  });
+
+  it("toggling essentials off is reflected in the list and in the skill catalog", async () => {
+    expect(enabledPluginSkills(cwd).length).toBeGreaterThan(0);
+    const off = await call<{ cards: PluginCardView[]; needsHostReapply: boolean }>("plugins.toggle", { id: ESSENTIALS_ID, enabled: false });
+    expect(off.cards.find((c) => c.id === ESSENTIALS_ID)?.enabled).toBe(false);
+    expect(off.needsHostReapply).toBe(false);
+    expect(enabledPluginSkills(cwd)).toHaveLength(0);
+    const again = await call<{ cards: PluginCardView[] }>("plugins.list");
+    expect(again.cards.find((c) => c.id === ESSENTIALS_ID)?.enabled).toBe(false);
+  });
+
+  it("detail marks builtin as not removable; toggles one skill item", async () => {
+    const detail = await call<PluginDetail>("plugins.detail", { id: ESSENTIALS_ID });
+    expect(detail.canRemove).toBe(false);
+    const item = detail.items.find((i) => i.kind === "skill")!;
+    expect(item.enabled).toBe(true);
+    const res = await call<{ detail: PluginDetail; needsHostReapply: boolean }>("plugins.item.toggle", { id: ESSENTIALS_ID, key: item.key, enabled: false });
+    expect(res.detail.items.find((i) => i.key === item.key)?.enabled).toBe(false);
+    expect(res.needsHostReapply).toBe(false);
+    await expect(call("plugins.detail", { id: "jev" })).rejects.toThrow(/Sem detalhes/);
+  });
+
+  it("propose a local folder, apply it, list it, refuse hook ON, then remove", async () => {
+    const dir = localPlugin(true);
+    const { proposed, applied } = await install(dir);
+    expect(proposed.preview.counts).toMatchObject({ skill: 2, hook: 1, mcp: 1 });
+    const card = applied.cards.find((c) => c.id === applied.id)!;
+    expect(card).toMatchObject({ kind: "plugin", enabled: true, lockStatus: "ok", hooksPending: 1 });
+
+    const detail = await call<PluginDetail>("plugins.detail", { id: applied.id });
+    expect(detail.canRemove).toBe(true);
+    const hook = detail.items.find((i) => i.kind === "hook")!;
+    expect(hook.enabled).toBe(false);
+    await expect(call("plugins.item.toggle", { id: applied.id, key: hook.key, enabled: true })).rejects.toThrow("Hooks de plugin são aprovados um a um (fase F5).");
+
+    const mcp = detail.items.find((i) => i.kind === "mcp")!;
+    const mcpOff = await call<{ needsHostReapply: boolean }>("plugins.item.toggle", { id: applied.id, key: mcp.key, enabled: false });
+    expect(mcpOff.needsHostReapply).toBe(true);
+    const whole = await call<{ needsHostReapply: boolean }>("plugins.toggle", { id: applied.id, enabled: false });
+    expect(whole.needsHostReapply).toBe(true);
+
+    const rp = await call<{ revision: string; preview: { id: string } }>("plugins.remove.propose", { id: applied.id });
+    expect(rp.preview.id).toBe(applied.id);
+    const removed = await call<{ cards: PluginCardView[] }>("plugins.remove.apply", { revision: rp.revision });
+    expect(removed.cards.find((c) => c.id === applied.id)).toBeUndefined();
+    await expect(call("plugins.remove.propose", { id: ESSENTIALS_ID })).rejects.toThrow(/embutidos/);
+  });
+
+  it("a known tool becomes a recipe registered for customize.apply", async () => {
+    const res = await call<{ kind: string; revision: string; change: { kind: string; version: string }; plan: { steps: string[] } }>("plugins.propose", { input: "instala o graphify 1.2.3" });
+    expect(res.kind).toBe("recipe");
+    expect(res.change).toMatchObject({ kind: "graphify", version: "1.2.3" });
+    expect(res.plan.steps[0]).toMatch(/Reconhecido/);
+    expect(proposals.get(res.revision)).toMatchObject({ cwd, change: { kind: "graphify" } });
+  });
+
+  it("install, update and remove are refused while a task runs", async () => {
+    const dir = localPlugin();
+    const proposed = await call<{ revision: string }>("plugins.propose", { input: dir });
+    busy = true;
+    await expect(call("plugins.apply", { revision: proposed.revision })).rejects.toThrow(/Encerre a tarefa/);
+    await expect(call("plugins.update.apply", { revision: "x" })).rejects.toThrow(/Encerre a tarefa/);
+    await expect(call("plugins.remove.apply", { revision: "x" })).rejects.toThrow(/Encerre a tarefa/);
+    busy = false;
+    await expect(call("plugins.apply", { revision: proposed.revision })).resolves.toMatchObject({ id: "my-plugin" });
+  });
+
+  it("an mcp card toggle needs host reapply; Jev toggles like jev.save", async () => {
+    new ConfigStore(new FileArtifactStore()).write("project", { modules: [{ id: "demo-mcp", kind: "mcp", provider: "external", enabled: true }] }, cwd);
+    const off = await call<{ cards: PluginCardView[]; needsHostReapply: boolean }>("plugins.toggle", { id: "demo-mcp", enabled: false });
+    expect(off.needsHostReapply).toBe(true);
+    expect(off.cards.find((c) => c.id === "demo-mcp")?.enabled).toBe(false);
+
+    const jev = await call<{ cards: PluginCardView[]; needsHostReapply: boolean }>("plugins.toggle", { id: "jev", enabled: true });
+    expect(jev.cards.find((c) => c.id === "jev")?.enabled).toBe(true);
+    expect(jev.needsHostReapply).toBe(false);
+  });
+
+  it("updates never throws and is empty with nothing installed", async () => {
+    await expect(call("plugins.updates")).resolves.toEqual({ updates: [] });
+  });
+});

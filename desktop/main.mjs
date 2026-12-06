@@ -21,7 +21,9 @@ const methods = new Set([
   "environment.verify", "environment.remove", "environment.operations", "terminal.preview", "terminal.apply", "terminal.test", "provider.save",
   "skill.save", "agent.preview", "agent.save", "agent.update", "agent.delete",
   "skills.list", "skills.detail", "integration.test", "integration.operation.get", "integration.operation.inspect", "integration.operation.recover",
-  "customize.propose", "customize.build", "customize.apply", "run", "cancel", "review", "review.decide",
+  "customize.propose", "customize.build", "customize.apply",
+  "plugins.list", "plugins.updates", "plugins.detail", "plugins.toggle", "plugins.item.toggle", "plugins.propose", "plugins.apply",
+  "plugins.update.propose", "plugins.update.apply", "plugins.remove.propose", "plugins.remove.apply", "run", "cancel", "review", "review.decide",
   "flow.start", "flow.answer", "flow.stop", "flow.resume",
   "usage.get", "projectMap.get", "projectMap.refresh", "projectMap.openFile", "pending.list", "pending.open", "memory.list", "memory.upsert", "memory.delete", "memory.resolve", "run.detail", "run.list",
 ]);

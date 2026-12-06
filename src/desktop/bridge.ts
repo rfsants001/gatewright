@@ -47,6 +47,7 @@ import { detectCapabilities, type CapabilityReport } from "../core/env/capabilit
 import { availabilityMap, featureCatalog } from "../core/env/features.js";
 import { errorReply, translateGitError } from "../core/env/unavailable.js";
 import { createSetupController } from "./environment-setup.js";
+import { createPluginsBridge } from "./plugins-bridge.js";
 import { listModels } from "../app/models.js";
 import { jevModels, jevSave, jevStatus, jevTest } from "../app/jev-panel.js";
 
@@ -83,6 +84,7 @@ export async function serveDesktop(): Promise<void> {
     return { report, features: availabilityMap(report), catalog: featureCatalog(report), operations: setup.list().slice(0, 5) };
   }
   const modelCache = new Map<string, { at: number; list: Awaited<ReturnType<typeof listModels>> }>();
+  const plugins = createPluginsBridge({ proposals, busy: () => active.size > 0 || flow !== undefined || applying });
   const setup = createSetupController({ send, onFinished: () => { capabilities = undefined; } });
   // Probe once at startup, in the background, so the first snapshot doesn't wait for it.
   capabilities = detectCapabilities();
@@ -349,6 +351,7 @@ export async function serveDesktop(): Promise<void> {
       return resumableFlow !== undefined ? { cwd, resumableFlow } : { cwd };
     }
     const cwd = assertProject(params);
+    if (plugins.handles(method)) return plugins.call(method, params);
     switch (method) {
       case "snapshot": {
         const catalog = projectSkills(cwd);
