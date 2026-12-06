@@ -26,17 +26,17 @@ export const knownTools: KnownTool[] = [
   { id: "rea", label: "REA (rea-agents)", repos: [], names: /\brea(?:-agents)?\b/i, npm: { name: "rea", package: "rea-agents", bin: "rea-agents", args: ["mcp"] } },
 ];
 
-const GITHUB = /https?:\/\/(?:www\.)?github\.com\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)/g;
+const GITHUB = /https?:\/\/(?:www\.)?github\.com\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)(?:\/blob\/([A-Za-z0-9_.%\/-]+?)\/(README(?:\.(?:md|rst))?)(?![A-Za-z0-9_\/-]))?/gi;
 // A repository name can't end in "." — that's the sentence; ".git" is the clone suffix.
 const repoName = (raw: string) => raw.replace(/\.git$/i, "").replace(/\.+$/, "");
 
-export interface GithubRepo { owner: string; repo: string; url: string }
+export interface GithubRepo { owner: string; repo: string; url: string; readme?: { ref: string; name: string } }
 
 export function githubRepos(text: string): GithubRepo[] {
   const seen = new Set<string>();
-  return [...text.matchAll(GITHUB)].map(([, owner, repo]) => ({ owner: owner!, repo: repoName(repo!) })).filter(({ repo }) => repo)
+  return [...text.matchAll(GITHUB)].map(([, owner, repo, ref, name]) => ({ owner: owner!, repo: repoName(repo!), ...(ref && name ? { readme: { ref, name } } : {}) })).filter(({ repo }) => repo)
     .filter(({ owner, repo }) => !seen.has(`${owner}/${repo}`.toLowerCase()) && (seen.add(`${owner}/${repo}`.toLowerCase()), true))
-    .map(({ owner, repo }) => ({ owner, repo, url: `https://github.com/${owner}/${repo}` }));
+    .map(({ owner, repo, readme }) => ({ owner, repo, url: `https://github.com/${owner}/${repo}`, ...(readme ? { readme } : {}) }));
 }
 
 /** The known tool a request is about: by repository link first, then by name. */
@@ -64,9 +64,11 @@ export async function latestPypiVersion(pkg: string, fetchImpl: FetchLike = fetc
 }
 
 /** README of a GitHub repository (default branch), trimmed to what the proposer accepts. */
-export async function fetchReadme(repo: GithubRepo, fetchImpl: FetchLike = fetch as unknown as FetchLike, limit = 12_000): Promise<string> {
-  for (const name of ["README.md", "readme.md", "README.rst", "README"]) {
-    const response = await fetchImpl(`https://raw.githubusercontent.com/${repo.owner}/${repo.repo}/HEAD/${name}`, { signal: AbortSignal.timeout(10_000) });
+export async function fetchReadme(repo: GithubRepo, fetchImpl: FetchLike = fetch as unknown as FetchLike, limit = 12_000, revision?: string): Promise<string> {
+  const ref = revision ?? repo.readme?.ref ?? "HEAD";
+  const names = repo.readme ? [repo.readme.name] : ["README.md", "readme.md", "README.rst", "README"];
+  for (const name of names) {
+    const response = await fetchImpl(`https://raw.githubusercontent.com/${repo.owner}/${repo.repo}/${ref}/${name}`, { signal: AbortSignal.timeout(10_000) });
     if (!response.ok) continue;
     const text = await response.text();
     return text.length > limit ? `${text.slice(0, limit)}\n\n[README truncado]` : text;

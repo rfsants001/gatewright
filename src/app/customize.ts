@@ -137,7 +137,7 @@ export function customizationPrompt(): string {
   const skill = parseSkill(readFileSync(join(bundledGateSkillsRoot(), "_system", "configure-integration", "SKILL.md"), "utf8"));
   return `${skill.body}
 
-Return a single JSON object and no Markdown. You only propose one Gatewright change:
+Return a single JSON object and no Markdown. You only propose one Gatewright change. Integration names must be lowercase slugs (letters, digits, hyphens) and must never be "gatewright" or "constructor". For the Gatewright repository, use "gatewright-reference":
 {"kind":"provider","provider":{"id":"name","endpoint":"https://example.com/v1","model":"id","keyEnv":"OPTIONAL_ENV_NAME"}}
 {"kind":"link-project","path":"/absolute/path"}
 {"kind":"skill","name":"slug","description":"when to use it","instructions":"Markdown instructions"}
@@ -150,7 +150,7 @@ Return a single JSON object and no Markdown. You only propose one Gatewright cha
 {"kind":"mcp-plugin","name":"slug","url":"https://example.com/mcp"} (Claude-specific legacy format)
 {"kind":"opencode-plugin","package":"package-name@1.2.3"}
 {"kind":"advisor","name":"slug","endpoint":"https://example.com/advise","model":"optional"}
-Use exactly the supplied URL or path. Use only environment variable names for credentials. Do not claim changes have been applied. If the request lacks required information, ask for it in plain text.`;
+For a source checkout from a GitHub README link, use the canonical repository URL and the exact commit in "Origem Git verificada pelo Gatewright". A checkout alone does not activate a plugin or start a service. For other sources, use exactly the supplied URL or path. Use only environment variable names for credentials. Do not claim changes have been applied. If the request lacks required information, ask for it in plain text.`;
 }
 
 /**

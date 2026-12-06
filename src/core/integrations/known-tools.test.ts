@@ -49,6 +49,14 @@ describe("latestPypiVersion", () => {
 });
 
 describe("fetchReadme", () => {
+  it("preserves the linked branch and reads documentation at the resolved commit", async () => {
+    const [repo] = githubRepos("Instale https://github.com/a/b/blob/release/next/README.md");
+    expect(repo).toMatchObject({ url: "https://github.com/a/b", readme: { ref: "release/next", name: "README.md" } });
+    const revision = "1".repeat(40);
+    const fetchImpl = fakeFetch({ [`https://raw.githubusercontent.com/a/b/${revision}/README.md`]: { text: "linked docs" } });
+    expect(await fetchReadme(repo!, fetchImpl, 100, revision)).toBe("linked docs");
+  });
+
   it("reads the README from the default branch and trims it", async () => {
     const fetchImpl = fakeFetch({ "https://raw.githubusercontent.com/a/b/HEAD/README.md": { text: "x".repeat(50) } });
     expect(await fetchReadme({ owner: "a", repo: "b", url: "https://github.com/a/b" }, fetchImpl, 20)).toBe(`${"x".repeat(20)}\n\n[README truncado]`);

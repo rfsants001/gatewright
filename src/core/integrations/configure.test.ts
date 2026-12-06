@@ -34,6 +34,16 @@ afterEach(() => {
 // ---------------------------------------------------------------------------
 
 describe("proposeIntegration", () => {
+  it("grounds a Git proposal in the resolved source and rejects a different revision", async () => {
+    const gitSource = { url: "https://github.com/a/b", commit: "1".repeat(40) };
+    const opts = { cwd, provider, gitSource, spec: { kind: "mcp", endpoint: gitSource.url, intent: "Vincular repositório" } as const };
+    const change = { kind: "git-project", name: "repo-b", ...gitSource };
+    const accepted = await proposeIntegration({ ...opts, complete: makeComplete(JSON.stringify({ ...change, url: gitSource.url + ".git" })) });
+    expect(accepted).toMatchObject({ change });
+    await expect(proposeIntegration({ ...opts, complete: makeComplete(JSON.stringify({ ...change, commit: "2".repeat(40) })) }))
+      .rejects.toThrow("commit verificado");
+  });
+
   it("returns a typed advisor change + revision + plan when complete returns valid JSON", async () => {
     // The model must appear in the input (spec intent or reference) for checkProposalSources to pass.
     const advisorJson = JSON.stringify({

@@ -35,6 +35,7 @@ import { testGatewrightMcp, testManagedMcp } from "../app/integration-diagnostic
 import { providerAdapter, providers, providerSchema, saveProvider, type Provider } from "../app/providers.js";
 import { completeViaCli, isCliCompletionId } from "../app/cli-completion.js";
 import { applyChange, changeRevision, describeChange, recipeSchema, recognizedChange, resolveRecipe, skillChangeSchema, type Change } from "../app/customize.js";
+import { resolveGit } from "../core/plugins/sources/git.js";
 import { fetchReadme, githubRepos } from "../core/integrations/known-tools.js";
 import { applyIntegration, proposeIntegration, type CompleteFn } from "../core/integrations/configure.js";
 import { listOperations, operationSnapshot } from "../core/integrations/operations.js";
@@ -535,8 +536,11 @@ export async function serveDesktop(): Promise<void> {
           return { revision, change: known.change, plan: { ...plan, steps: [...known.notes, ...plan.steps] } };
         }
         // Any other GitHub link: its README goes to the AI as the installation documentation.
-        const repo = given ? undefined : githubRepos(prompt)[0];
-        const reference = given || (repo ? await fetchReadme(repo).catch(() => undefined) : undefined);
+        const repo = githubRepos(prompt)[0];
+        const gitSource = repo
+          ? await resolveGit(repo.readme ? `${repo.url}/tree/${decodeURIComponent(repo.readme.ref)}` : repo.url)
+          : undefined;
+        const reference = given || (repo ? await fetchReadme(repo, undefined, undefined, gitSource?.commit) : undefined);
         // Two sources: a configured HTTP provider, or an installed subscription
         // CLI (claude-code/codex) addressed as "host:<id>".
         const hostId = providerId.startsWith("host:") ? providerId.slice("host:".length) : null;
@@ -552,12 +556,12 @@ export async function serveDesktop(): Promise<void> {
           provider = found;
         }
         const proposed = await proposeIntegration({ cwd, provider, spec: { kind: "mcp", endpoint: "local", intent: prompt }, prompt,
-          ...(hostId ? {} : model ? { model } : {}), ...(complete ? { complete } : {}), ...(reference ? { reference } : {}) });
+          ...(hostId ? {} : model ? { model } : {}), ...(complete ? { complete } : {}), ...(reference ? { reference } : {}), ...(gitSource ? { gitSource } : {}) });
         if ("message" in proposed) return proposed;
-        const { change, revision } = proposed;
+        const { change, revision, plan } = proposed;
         if (proposals.size >= 20) proposals.clear();
         proposals.set(revision, { cwd, change });
-        return { revision, change, plan: describeChange(cwd, change) };
+        return { revision, change, plan };
       }
       case "customize.build": {
         // Structured path: build a deterministic recipe straight from typed fields,

@@ -16,8 +16,8 @@ describe("isCliCompletionId", () => {
 describe("completeViaCli — claude-code", () => {
   it("runs `claude -p … --output-format json` and maps result + usage", async () => {
     let seen: string[] = [];
-    const run: CliRunner = async (bin, args) => {
-      seen = [bin, ...args];
+    const run: CliRunner = async (bin, args, _signal, input) => {
+      seen = [bin, ...args, input!];
       return JSON.stringify({
         type: "result", subtype: "success", is_error: false, result: '{"kind":"provider"}',
         usage: { input_tokens: 120, output_tokens: 8, cache_read_input_tokens: 40 },
@@ -26,9 +26,9 @@ describe("completeViaCli — claude-code", () => {
     const out = await completeViaCli("claude-code", "connect X", signal, "SYS", run);
     expect(out.text).toBe('{"kind":"provider"}');
     expect(out.usage).toMatchObject({ tokensIn: 120, tokensOut: 8, cacheRead: 40, model: "claude-code", cumulative: true });
-    expect(seen).toEqual(["claude", "-p", "connect X", "--output-format", "json",
+    expect(seen).toEqual(["claude", "-p", "--output-format", "json",
       "--strict-mcp-config", "--disallowedTools", "Bash,WebFetch,WebSearch,Read,Edit,Write,Glob,Grep,Task,NotebookEdit,TodoWrite",
-      "--append-system-prompt", "SYS"]);
+      "--append-system-prompt", "SYS", "connect X"]);
   });
 
   it("runs text-only: no MCP and the world-touching built-in tools are disallowed", async () => {
@@ -62,8 +62,8 @@ describe("completeViaCli — claude-code", () => {
 describe("completeViaCli — codex", () => {
   it("runs read-only exec, folds the system prompt in, and reads -o output", async () => {
     let seen: string[] = [];
-    const run: CliRunner = async (_bin, args) => {
-      seen = args;
+    const run: CliRunner = async (_bin, args, _signal, input) => {
+      seen = [...args, input!];
       const outFile = args[args.indexOf("-o") + 1]!;
       writeFileSync(outFile, '{"kind":"mcp"}\n');
       return "";

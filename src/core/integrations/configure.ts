@@ -6,6 +6,7 @@
 
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
+import { ZodError } from "zod";
 import { FileArtifactStore } from "../artifact-store/artifact-store.js";
 import { Journal } from "../journal/journal.js";
 import { complete as defaultComplete } from "../../app/providers.js";
@@ -66,6 +67,7 @@ export async function proposeIntegration(opts: {
   reference?: string;
   complete?: CompleteFn;
   prompt?: string;
+  gitSource?: { url: string; commit: string };
 }): Promise<ProposeResult> {
   const { cwd, spec, reference } = opts;
   const completeFn = opts.complete ?? defaultComplete;
@@ -76,14 +78,28 @@ export async function proposeIntegration(opts: {
   // Build input text — mirrors bridge.ts customize.propose construction.
   const location = spec.endpoint ?? spec.package ?? "";
   const prompt = opts.prompt ?? `Configure uma integração do tipo "${spec.kind}" em ${location}. Intenção: ${spec.intent}`;
-  const input = reference ? `${prompt}\n\nDocumentação fornecida:\n${reference}` : prompt;
+  const source = opts.gitSource;
+  const gitContext = source ? `\n\nOrigem Git verificada pelo Gatewright: ${source.url}\nCommit fixado: ${source.commit}` : "";
+  const input = reference ? `${prompt}${gitContext}\n\nDocumentação fornecida:\n${reference}` : `${prompt}${gitContext}`;
 
   const result = await completeFn(provider, input, AbortSignal.timeout(60_000), customizationPrompt());
 
   let change: Change;
   try { change = parseChange(result.text); }
-  catch { return { message: result.text.slice(0, 1000) }; }
+  catch (error) {
+    if (error instanceof ZodError) {
+      const issue = error.issues[0];
+      const field = issue?.path.join(".") || "formato";
+      return { message: `A IA devolveu uma proposta inválida (${field}): ${issue?.message ?? "campo incompatível"}.` };
+    }
+    return { message: result.text.slice(0, 1000) };
+  }
 
+  if (change.kind === "git-project" && source) {
+    if (change.url.replace(/\.git$/, "") !== source.url || change.commit !== source.commit)
+      throw new Error("A proposta Git diverge da origem ou do commit verificado. Gere outra proposta.");
+    change = { ...change, url: source.url };
+  }
   checkProposalSources(change, input);
   const revision = changeRevision(cwd, change);
   return { revision, change, plan: describeChange(cwd, change) };
