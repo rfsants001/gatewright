@@ -47,6 +47,7 @@ import { integrationRevision, readHealth, recordHealthAttempt } from "../core/in
 
 import { inspectOperation, recoverOperation } from "../core/integrations/recovery.js";
 import { generateCodeMap, getCodeMap, readMapFile } from "../core/codemap/map.js";
+import { captureMode, memoryCapture } from "../core/memory/capture.js";
 import { MemoryStore, memoryInput, memoryRef } from "../core/memory/store.js";
 import { detectCapabilities, type CapabilityReport } from "../core/env/capabilities.js";
 import { availabilityMap, featureCatalog } from "../core/env/features.js";
@@ -480,9 +481,18 @@ export async function serveDesktop(): Promise<void> {
         const { path } = projectPath.extend({ path: z.string().min(1).max(1000), reveal: z.boolean().optional() }).parse(params);
         return readMapFile(cwd, path);
       }
+      case "memory.captureSettings": {
+        const { mode } = projectPath.extend({ mode: captureMode.optional() }).parse(params);
+        const capture = memoryCapture(cwd);
+        return mode === undefined ? capture.mode() : capture.configure(mode);
+      }
+      case "memory.captureApprove": {
+        const { ref } = projectPath.extend({ ref: memoryRef }).parse(params);
+        return new MemoryStore(cwd).approveCapture(ref);
+      }
       case "memory.list": {
-        const opts = projectPath.extend({ includeUser: z.boolean().optional(), query: z.string().optional(), runId: z.string().optional() }).parse(params);
-        return new MemoryStore(cwd).list(opts);
+        const opts = projectPath.extend({ includeUser: z.boolean().optional(), query: z.string().optional(), runId: z.string().optional(), includePending: z.boolean().optional() }).parse(params);
+        return new MemoryStore(cwd).list({ ...opts, includePending: opts.includePending ?? false });
       }
       case "memory.upsert": {
         const { record } = projectPath.extend({ record: memoryInput }).parse(params);

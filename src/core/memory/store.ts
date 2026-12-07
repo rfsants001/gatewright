@@ -34,6 +34,7 @@ export const memoryInput = z
 export const memoryRef = z
   .object({ id: safeId, scope: memoryScope, version: z.number().int().positive() })
   .strict();
+const captureMetadata = z.object({ source: z.string().trim().min(1).max(200), state: z.enum(["pending", "automatic", "reviewed"]) });
 export const memoryRecord = memoryInput.extend({
   id: safeId,
   version: z.number().int().positive(),
@@ -42,6 +43,7 @@ export const memoryRecord = memoryInput.extend({
   createdAt: z.string(),
   updatedAt: z.string(),
   deletedAt: z.string().optional(),
+  capture: captureMetadata.optional(),
 });
 export type MemoryRecord = z.infer<typeof memoryRecord>;
 export type MemoryRef = z.infer<typeof memoryRef>;
@@ -128,7 +130,7 @@ export class MemoryStore {
     return last ? memoryRecord.parse(last.payload) : undefined;
   }
   list(
-    opts: { includeUser?: boolean | undefined; runId?: string | undefined; query?: string | undefined } = {},
+    opts: { includeUser?: boolean | undefined; runId?: string | undefined; query?: string | undefined; includePending?: boolean; excludeCaptured?: boolean } = {},
   ): MemoryRecord[] {
     const scopes: z.infer<typeof memoryScope>[] = opts.includeUser
       ? ["project", "run", "user"]
@@ -142,6 +144,7 @@ export class MemoryStore {
       for (const name of files) {
         const record = this.current(scope, name);
         if (!record || record.deletedAt || (scope !== "user" && record.projectId !== this.cwd)) continue;
+        if ((!opts.includePending && record.capture?.state === "pending") || (opts.excludeCaptured && record.capture)) continue;
         if (scope === "run" && (!opts.runId || record.runId !== opts.runId)) continue;
         const query = opts.query?.toLocaleLowerCase();
         if (!query || `${record.title} ${record.body}`.toLocaleLowerCase().includes(query))
@@ -150,18 +153,19 @@ export class MemoryStore {
     }
     return records.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id));
   }
-  upsert(value: unknown): MemoryRecord {
+  upsert(value: unknown, capture?: z.infer<typeof captureMetadata>, excludeCaptured = false): MemoryRecord {
     const input = memoryInput.parse(value);
     if (input.scope === "run" && !input.runId)
       throw new Error("Informe a execução para a memória de tarefa.");
     const id = input.id ?? randomUUID();
     return (() => {
       const previous = this.current(input.scope, id);
-      if ((previous?.version ?? 0) !== input.version || previous?.deletedAt)
+      if ((previous?.version ?? 0) !== input.version || previous?.deletedAt || (excludeCaptured && previous?.capture))
         throw new Error("A memória mudou. Atualize antes de salvar.");
       const at = new Date().toISOString();
       const record = memoryRecord.parse({
         ...input,
+        capture: capture ?? previous?.capture,
         id,
         version: input.version + 1,
         schemaVersion: 1,
@@ -173,11 +177,20 @@ export class MemoryStore {
       return record;
     })();
   }
-  delete(value: unknown): void {
+  approveCapture(value: unknown): MemoryRecord {
+    const ref = memoryRef.parse(value);
+    const record = this.current(ref.scope, ref.id);
+    if (!record?.capture || record.capture.state !== "pending" || record.deletedAt || record.version !== ref.version)
+      throw new Error("A sugestão mudou. Atualize antes de aprovar.");
+    const input = Object.fromEntries(Object.keys(memoryInput.shape)
+      .filter((key) => key in record).map((key) => [key, record[key as keyof MemoryRecord]]));
+    return this.upsert(input, { ...record.capture, state: "reviewed" });
+  }
+  delete(value: unknown, excludeCaptured = false): void {
     const ref = memoryRef.parse(value);
     (() => {
       const previous = this.current(ref.scope, ref.id);
-      if (!previous || previous.deletedAt || previous.version !== ref.version)
+      if (!previous || (excludeCaptured && previous.capture) || previous.deletedAt || previous.version !== ref.version)
         throw new Error("A memória mudou. Atualize antes de excluir.");
       const at = new Date().toISOString();
       this.journal(ref.scope, ref.id).append({
@@ -189,7 +202,7 @@ export class MemoryStore {
   }
   resolve(
     refs: MemoryRef[],
-    opts: { agentId?: string; runId?: string; basePrompt?: string } = {},
+    opts: { agentId?: string; runId?: string; basePrompt?: string; excludeCaptured?: boolean } = {},
   ): MemorySnapshot {
     const parsed = z.array(memoryRef).max(32).parse(refs);
     const keys = parsed.map((ref) => `${ref.scope}:${ref.id}`);
@@ -198,6 +211,8 @@ export class MemoryStore {
       const record = this.current(ref.scope, ref.id);
       if (!record || record.deletedAt || record.version !== ref.version)
         throw new Error("Uma memória selecionada mudou. Revise o contexto da tarefa.");
+      if (record.capture?.state === "pending" || (opts.excludeCaptured && record.capture))
+        throw new Error("Esta memória exige revisão ou autorização para este destino.");
       if (record.scope !== "user" && record.projectId !== this.cwd)
         throw new Error("Memória de outro projeto.");
       if (record.scope === "run" && record.runId !== opts.runId)

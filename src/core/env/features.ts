@@ -52,7 +52,7 @@ export const methodFeature: Record<string, FeatureId> = {
   "environment.remove": "environment.setup", "environment.operations": "environment.setup",
   "skills.list": "skills", "skills.detail": "skills", "skill.save": "skills",
   "agent.preview": "agents", "agent.save": "agents", "agent.update": "agents", "agent.delete": "agents",
-  "memory.list": "memory", "memory.upsert": "memory", "memory.delete": "memory", "memory.resolve": "memory",
+  "memory.list": "memory", "memory.captureSettings": "memory", "memory.captureApprove": "memory", "memory.upsert": "memory", "memory.delete": "memory", "memory.resolve": "memory",
   "usage.get": "costs", "run.list": "costs", "run.detail": "costs",
   "provider.save": "integrations", "jev.status": "integrations", "jev.models": "integrations", "jev.save": "integrations", "jev.test": "integrations", "integration.test": "integrations",
   "integration.operation.get": "integrations", "integration.operation.inspect": "integrations", "integration.operation.recover": "integrations",

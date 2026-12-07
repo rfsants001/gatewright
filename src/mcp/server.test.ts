@@ -1,10 +1,13 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { createMcpServer } from "./server.js";
+
+import { memoryCapture } from "../core/memory/capture.js";
+import { MemoryStore } from "../core/memory/store.js";
 
 type ToolResult = { content: Array<{ text: string }>; isError?: boolean };
 
@@ -19,6 +22,31 @@ async function connect(cwd?: string) {
 const parse = (res: ToolResult) => JSON.parse(res.content[0]!.text);
 
 describe("MCP memory contracts", () => {
+  it("accepts offers but keeps automatically captured memories local", async () => {
+    const cwd = mkdtempSync(join(tmpdir(), "mcp-memory-capture-"));
+    vi.stubEnv("GATEWRIGHT_HOME", join(cwd, "profile"));
+    const { client, close } = await connect(cwd);
+    try {
+      const offer = { title: "Format", type: "decision", body: "Use 4:5.", source: "Briefing" };
+      const call = async (name: string, args: Record<string, unknown>) =>
+        await client.callTool({ name, arguments: args }) as ToolResult;
+      expect(parse(await call("memory_capture", offer))).toEqual({ status: "disabled" });
+      memoryCapture(cwd).configure("automatic");
+      expect(parse(await call("memory_capture", offer))).toEqual({ status: "saved" });
+      expect(parse(await call("memory_list", {}))).toEqual([]);
+      const [record] = new MemoryStore(cwd).list();
+      const { id, scope, version } = record!;
+      const ref = { id, scope, version };
+      expect((await call("memory_resolve", { refs: [ref] })).isError).toBe(true);
+      expect((await call("memory_delete", { ref })).isError).toBe(true);
+      expect((await call("memory_upsert", { record: { ...ref, title: offer.title, type: offer.type, body: "Changed" } })).isError).toBe(true);
+    } finally {
+      await close();
+      vi.unstubAllEnvs();
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+
   it("shares versioned CRUD and immutable resolution with the desktop domain", async () => {
     const { client, close } = await connect();
     try {

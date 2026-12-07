@@ -112,6 +112,7 @@ function MemoryEditor({ record, agents, request, cwd, onClose, onSaved }) {
 }
 
 export function MemoryPage({ cwd, request, agents }) {
+  const [mode, setMode] = useState(null);
   const [rows, setRows] = useState([]),
     [scope, setScope] = useState("project"),
     [query, setQuery] = useState("");
@@ -126,7 +127,13 @@ export function MemoryPage({ cwd, request, agents }) {
     let live = true;
     setLoading(true);
     setError("");
-    request("memory.list", { cwd, includeUser, ...(runId ? { runId } : {}) }).then((result) => {
+    setMode(null);
+    request("memory.captureSettings", { cwd }).then((result) => {
+      if (!live) return;
+      if (result.ok) setMode(result.data);
+      else setError(result.error);
+    });
+    request("memory.list", { cwd, includePending: true, includeUser, ...(runId ? { runId } : {}) }).then((result) => {
       if (!live) return;
       setLoading(false);
       if (result.ok) setRows(result.data);
@@ -141,6 +148,16 @@ export function MemoryPage({ cwd, request, agents }) {
       row.scope === scope &&
       `${row.title} ${row.body}`.toLocaleLowerCase().includes(query.toLocaleLowerCase()),
   );
+  async function configureCapture(next) {
+    const result = await request("memory.captureSettings", { cwd, mode: next });
+    if (result.ok) setMode(result.data);
+    else setError(result.error);
+  }
+  async function approveCapture(row) {
+    const result = await request("memory.captureApprove", { cwd, ref: ref(row) });
+    if (result.ok) setVersion((value) => value + 1);
+    else setError(result.error);
+  }
   async function remove() {
     const result = await request("memory.delete", { cwd, ref: ref(deleting) });
     if (result.ok) {
@@ -188,6 +205,14 @@ export function MemoryPage({ cwd, request, agents }) {
               <input value={runId} onChange={(event) => setRunId(event.target.value)} placeholder="run-…" />
             </label>
           )}
+          <label>
+            Memória automática
+            <select disabled={mode === null} value={mode ?? "off"} onChange={(event) => configureCapture(event.target.value)}>
+              <option value="off">Desligada</option>
+              <option value="review">Sugerir para revisão</option>
+              <option value="automatic">Salvar automaticamente</option>
+            </select>
+          </label>
           <p className="muted">Nada é enviado automaticamente. Selecione o contexto ao preparar a tarefa.</p>
         </aside>
         <section className="surface table-panel">
@@ -225,7 +250,12 @@ export function MemoryPage({ cwd, request, agents }) {
                     <p className="memory-body">{row.body}</p>
                     <small>
                       Atualizada em {new Date(row.updatedAt).toLocaleString("pt-BR")} · {types[row.type]} ·{" "}
-                      {row.origin === "human" ? "Revisada por você" : "Sugestão de IA revisada"} ·{" "}
+                      {row.capture ? {
+                        pending: "Sugestão de IA pendente",
+                        automatic: "Salva automaticamente",
+                        reviewed: "Sugestão de IA revisada",
+                      }[row.capture.state] + " · " + row.capture.source
+                        : row.origin === "human" ? "Revisada por você" : "Sugestão de IA revisada"} ·{" "}
                       {row.recipients.length
                         ? row.recipients
                             .map((id) => agents.find((agent) => agent.id === id)?.name ?? id)
@@ -234,6 +264,7 @@ export function MemoryPage({ cwd, request, agents }) {
                     </small>
                   </div>
                   <div className="actions">
+                    {row.capture?.state === "pending" && <button onClick={() => approveCapture(row)}>Aprovar</button>}
                     <button
                       className="icon-button"
                       aria-label={`Editar ${row.title}`}

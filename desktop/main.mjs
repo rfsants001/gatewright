@@ -29,7 +29,7 @@ const methods = new Set([
   "plugins.update.propose", "plugins.update.apply", "plugins.remove.propose", "plugins.remove.apply",
   "plugins.rules.get", "plugins.rules.save", "plugins.priority.set", "plugins.hints.set", "run", "cancel", "review", "review.decide",
   "flow.start", "flow.answer", "flow.stop", "flow.resume",
-  "usage.get", "projectMap.get", "projectMap.refresh", "projectMap.openFile", "pending.list", "pending.open", "memory.list", "memory.upsert", "memory.delete", "memory.resolve", "run.detail", "run.list",
+  "usage.get", "projectMap.get", "projectMap.refresh", "projectMap.openFile", "pending.list", "pending.open", "memory.list", "memory.captureSettings", "memory.captureApprove", "memory.upsert", "memory.delete", "memory.resolve", "run.detail", "run.list",
 ]);
 
 class Bridge {

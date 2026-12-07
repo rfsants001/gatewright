@@ -1,3 +1,4 @@
+import { captureInput, memoryCapture } from "../core/memory/capture.js";
 import { setupAction } from "../core/project-setup/contracts.js";
 // MCP server — exposes the gate catalog and gate checks as read-only MCP tools,
 // and (R1) the gate's skills as MCP prompts + gate://usage + gate://config resources.
@@ -81,17 +82,21 @@ export function createMcpServer(
     next: "Review and approve the actual plan in the Gatewright desktop app.",
   }));
 
+  server.registerTool("memory_capture", {
+    description: "Offer a concise, durable project decision, preference, or learning with a short source reference. Omit credentials and sensitive details. The local project setting decides whether it is queued, saved, or disabled.",
+    inputSchema: captureInput,
+  }, (input) => text(memoryCapture(cwd).offer(input)));
   server.registerTool("memory_list", {
     description: "List local project memories. User memories require explicit includeUser; run scope requires runId. Nothing is automatically included in a task.",
     inputSchema: { includeUser: z.boolean().optional(), runId: z.string().optional(), query: z.string().optional() },
-  }, (opts) => text(new MemoryStore(cwd).list(opts)));
+  }, (opts) => text(new MemoryStore(cwd).list({ ...opts, excludeCaptured: true })));
   server.registerTool("memory_upsert", {
     description: "Save an explicitly reviewed memory. Supply version=0 to create, current version to edit; AI suggestions remain marked ai-suggested. Never save secrets.",
     inputSchema: { record: memoryInput },
-  }, ({ record }) => text(new MemoryStore(cwd).upsert(record)));
+  }, ({ record }) => text(new MemoryStore(cwd).upsert(record, undefined, true)));
   server.registerTool("memory_delete", {
     description: "Delete a memory by current version; its historical snapshot remains in past runs.", inputSchema: { ref: memoryRef },
-  }, ({ ref }) => { new MemoryStore(cwd).delete(ref); return text({ deleted: true }); });
+  }, ({ ref }) => { new MemoryStore(cwd).delete(ref, true); return text({ deleted: true }); });
   server.registerTool("memory_resolve", {
     description: "Resolve explicitly selected versions into immutable task context (20KB combined agent and memory limit).", inputSchema: {
       refs: z.array(memoryRef).max(32), agentId: z.string().optional(), runId: z.string().optional(),
@@ -99,7 +104,7 @@ export function createMcpServer(
   }, ({ refs, agentId, runId }) => {
     const agent = agentId ? projectAgents(cwd).find((item) => item.id === agentId) : undefined;
     if (agentId && !agent) throw new Error("Agente indisponível neste projeto.");
-    return text(new MemoryStore(cwd).resolve(refs, { ...(agentId ? { agentId } : {}), ...(runId ? { runId } : {}), ...(agent ? { basePrompt: composeAgent(cwd, agent) } : {}) }));
+    return text(new MemoryStore(cwd).resolve(refs, { excludeCaptured: true, ...(agentId ? { agentId } : {}), ...(runId ? { runId } : {}), ...(agent ? { basePrompt: composeAgent(cwd, agent) } : {}) }));
   });
 
   server.registerTool(
